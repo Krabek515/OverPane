@@ -22,14 +22,6 @@ public sealed class VideoWindow
     public event Action<ChildMessage>? MessageReceived;
 
     public IntPtr Hwnd { get; private set; }
-    private RECT? _marquee;
-
-    /// <summary>Shows or clears a Paint-style rubber-band rect (video client coords).</summary>
-    internal void SetMarquee(RECT? r)
-    {
-        _marquee = r;
-        InvalidateRect(Hwnd, IntPtr.Zero, true);
-    }
 
     public void Create(IntPtr ownerHwnd)
     {
@@ -98,27 +90,7 @@ public sealed class VideoWindow
     private static IntPtr StaticWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
         if (s_hosts.TryGetValue(hwnd, out var host))
-        {
-            if (msg == 0x000F)   // WM_PAINT — draw the marquee over the thumbnail
-            {
-                var ps = new PAINTSTRUCT();
-                var hdc = BeginPaint(hwnd, out ps);
-                if (host._marquee is { } r && r.Right > r.Left && r.Bottom > r.Top)
-                {
-                    SetROP2(hdc, 7);   // R2_XORPEN — visible over any content
-                    var pen = CreatePen(0, 1, 0x00FFFFFF);
-                    var oldPen = SelectObject(hdc, pen);
-                    var oldBrush = SelectObject(hdc, GetStockObject(5));   // NULL_BRUSH
-                    Rectangle(hdc, r.Left, r.Top, r.Right, r.Bottom);
-                    SelectObject(hdc, oldPen);
-                    SelectObject(hdc, oldBrush);
-                    DeleteObject(pen);
-                }
-                EndPaint(hwnd, ref ps);
-                return IntPtr.Zero;
-            }
             host.MessageReceived?.Invoke(new ChildMessage(msg, wParam, lParam));
-        }
         return DefWindowProc(hwnd, msg, wParam, lParam);
     }
 }

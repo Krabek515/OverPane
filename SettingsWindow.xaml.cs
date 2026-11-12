@@ -19,8 +19,13 @@ public partial class SettingsWindow : Window
         _settings = settings;
         InitializeComponent();
 
-        ((ComboBoxItem)LangBox.Items[0]).Content = Loc.SystemDefault;
-        LangBox.SelectedIndex = _settings.Language switch { "ru" => 1, "en" => 2, _ => 0 };
+        LangSys.Content = Loc.SystemDefault;
+        (_settings.Language switch
+        {
+            "ru" => LangRu,
+            "en" => LangEn,
+            _ => LangSys,
+        }).IsChecked = true;
 
         OpacitySlider.Value = _settings.Opacity;
         AutostartBox.IsChecked = _settings.Autostart;
@@ -39,14 +44,14 @@ public partial class SettingsWindow : Window
         HotkeyHintText.Text = Loc.HotkeyHint;
         AutostartBox.Content = Loc.AutostartLabel;
         BtnClose.Content = Loc.Close;
-        if (LangBox.Items[0] is ComboBoxItem item0) item0.Content = Loc.SystemDefault;
+        LangSys.Content = Loc.SystemDefault;
         UpdateOpacityDisplay();
     }
 
-    private void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
+    private void OnLangChecked(object sender, RoutedEventArgs e)
     {
-        if (!_ready || LangBox.SelectedItem is not ComboBoxItem item) return;
-        _settings.Language = item.Tag as string ?? "";
+        if (!_ready || sender is not System.Windows.Controls.RadioButton rb) return;
+        _settings.Language = rb.Tag as string ?? "";
         Loc.SetLanguage(_settings.Language);
         _owner.ApplySettings();
         ApplyLanguage();
@@ -54,9 +59,10 @@ public partial class SettingsWindow : Window
 
     private void OnOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        _settings.Opacity = OpacitySlider.Value;
         UpdateOpacityDisplay();
-        if (_ready) _owner.SetOverlayOpacity(OpacitySlider.Value);
+        if (!_ready) return;
+        _settings.Opacity = OpacitySlider.Value;
+        _owner.SetOverlayOpacity(OpacitySlider.Value);
     }
 
     private void UpdateOpacityDisplay() =>

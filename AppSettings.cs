@@ -9,7 +9,7 @@ public sealed class AppSettings
     public double Top { get; set; } = 100;
     public double Width { get; set; } = 560;
     public double Height { get; set; } = 360;
-    public double Opacity { get; set; } = 0.95;
+    public double Opacity { get; set; } = 1.0;
     public string LastSourceTitle { get; set; } = "";
     public string Language { get; set; } = "";
     public uint HotkeyKey { get; set; } = 0x91;      // VK_SCROLL

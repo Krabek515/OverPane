@@ -19,12 +19,14 @@
     </Window.Resources>
     <StackPanel Margin="16">
         <TextBlock x:Name="LblLanguage"/>
-        <ComboBox x:Name="LangBox" Margin="0,4,0,0" Background="#2A2A2A" Foreground="#EEE"
-                  SelectionChanged="OnLanguageChanged">
-            <ComboBoxItem Tag="" Background="#2A2A2A" Foreground="#EEE"/>
-            <ComboBoxItem Tag="ru" Content="Русский" Background="#2A2A2A" Foreground="#EEE"/>
-            <ComboBoxItem Tag="en" Content="English" Background="#2A2A2A" Foreground="#EEE"/>
-        </ComboBox>
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+            <RadioButton x:Name="LangSys" Tag="" Foreground="#EEE" Margin="0,0,12,0"
+                         GroupName="lang" Checked="OnLangChecked"/>
+            <RadioButton x:Name="LangRu" Tag="ru" Content="Русский" Foreground="#EEE" Margin="0,0,12,0"
+                         GroupName="lang" Checked="OnLangChecked"/>
+            <RadioButton x:Name="LangEn" Tag="en" Content="English" Foreground="#EEE"
+                         GroupName="lang" Checked="OnLangChecked"/>
+        </StackPanel>
 
         <TextBlock x:Name="LblOpacity" Margin="0,16,0,4"/>
         <DockPanel>

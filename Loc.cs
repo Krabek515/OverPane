@@ -31,9 +31,9 @@ public static class Loc
         ? $"{toggle} — обратно в призрак   ·   {hide} — скрыть"
         : $"{toggle} — back to ghost   ·   {hide} — hide";
 
-    public static string StatusMirroring(string title, string hotkey) => Ru
-        ? $"Зеркало: {title}   ·   {hotkey} — призрак"
-        : $"Mirroring: {title}   ·   {hotkey} — back to ghost";
+    public static string StatusMirroring(string title, string hotkey, string hide) => Ru
+        ? $"Зеркало: {title}   ·   {hotkey} — призрак   ·   {hide} — скрыть"
+        : $"Mirroring: {title}   ·   {hotkey} — ghost   ·   {hide} — hide";
 
     public static string PickFirst => Ru
         ? "Сначала выбери окно — кнопка «Выбрать окно»."

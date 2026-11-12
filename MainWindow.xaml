@@ -5,7 +5,8 @@
         Title="OverPane" Width="560" Height="360" MinWidth="220" MinHeight="140"
         WindowStyle="None" ResizeMode="NoResize" Topmost="True" AllowsTransparency="True"
         ShowInTaskbar="False" Background="Transparent"
-        SourceInitialized="OnSourceInitialized" Closing="OnWindowClosing">
+        SourceInitialized="OnSourceInitialized" Closing="OnWindowClosing"
+        SizeChanged="OnWindowSizeChanged">
     <Window.Resources>
         <Style TargetType="Button">
             <Setter Property="Background" Value="#2E2E2E"/>

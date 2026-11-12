@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using static OverPane.NativeMethods;
 using Application = System.Windows.Application;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
     private RECT _cropAtDragStart;
     private RECT _destRectAtDragStart;
     private System.Windows.Point _cropAnchor;
+    private MarqueeOverlay? _marquee;
 
     public MainWindow()
     {
@@ -220,12 +222,12 @@ public partial class MainWindow : Window
 
     // ---------- opacity ----------
 
-    /// <summary>Window.Opacity fades the WPF chrome; the video window gets real
-    /// see-through alpha via SetLayeredWindowAttributes.</summary>
+    /// <summary>Only the video window fades (real see-through alpha via
+    /// SetLayeredWindowAttributes); the WPF chrome stays readable at 100%.</summary>
     internal void SetOverlayOpacity(double opacity)
     {
         _settings.Opacity = opacity;
-        Opacity = opacity;
+        Opacity = opacity;                              // fade the whole overlay: chrome + video
         if (_video.Hwnd != IntPtr.Zero) _video.SetAlpha(opacity);
     }
 
@@ -237,27 +239,36 @@ public partial class MainWindow : Window
     private void OnSyncTick(object? sender, EventArgs e)
     {
         if (_hwnd == IntPtr.Zero || _video.Hwnd == IntPtr.Zero || !IsVisible) return;
-        SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // stay topmost
-        _video.SetTopmost();
+        if (_cropDragging) return;   // any window op mid-stroke can drop the marquee behind the video
+        if (!_settingsOpen)   // a modal dialog is up: let it stay above the video window
+        {
+            SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // stay topmost
+            _video.SetTopmost();
+        }
         UpdateVideoBounds();
         _video.SetAlpha(_settings.Opacity);
         if (_thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero)
         {
             GetClientRect(_sourceHwnd, out var sz);
-            if (sz.Width != _sourceSize.Width || sz.Height != _sourceSize.Height)
+            // minimized/collapsed sources report a ~0 client rect — keep the
+            // last good crop instead of clamping it to nothing
+            if (!IsIconic(_sourceHwnd) && sz.Width >= 32 && sz.Height >= 32
+                && (sz.Width != _sourceSize.Width || sz.Height != _sourceSize.Height))
             {
                 _sourceSize = sz;
                 _crop.Left = Clamp(_crop.Left, 0, sz.Width);
                 _crop.Top = Clamp(_crop.Top, 0, sz.Height);
                 _crop.Right = Clamp(_crop.Right, _crop.Left + 1, sz.Width);
                 _crop.Bottom = Clamp(_crop.Bottom, _crop.Top + 1, sz.Height);
-                UpdateThumbProps();
+                UpdateVideoBounds();
             }
         }
     }
 
-    /// <summary>Moves the raw video window so it exactly covers the WPF mirror area.</summary>
+    /// <summary>Sizes the raw video window to the image itself — aspect-fit of
+    /// the crop inside the mirror area — so there is no black letterbox: the
+    /// space around the image is simply absent window (see-through).</summary>
     private void UpdateVideoBounds()
     {
         if (_video.Hwnd == IntPtr.Zero || !IsLoaded) return;
@@ -265,9 +276,19 @@ public partial class MainWindow : Window
         if (src?.CompositionTarget is null) return;
         var toDev = src.CompositionTarget.TransformToDevice;
         var tl = MirrorArea.PointToScreen(new System.Windows.Point(0, 0));
-        _video.SetBounds((int)tl.X, (int)tl.Y,
-            Math.Max(1, (int)(MirrorArea.ActualWidth * toDev.M11)),
-            Math.Max(1, (int)(MirrorArea.ActualHeight * toDev.M22)));
+        var areaW = MirrorArea.ActualWidth * toDev.M11;
+        var areaH = MirrorArea.ActualHeight * toDev.M22;
+
+        double vw = areaW, vh = areaH, vx = tl.X, vy = tl.Y;
+        if (_thumb != IntPtr.Zero && _crop.Width > 0 && _crop.Height > 0)
+        {
+            var fit = Math.Min(areaW / _crop.Width, areaH / _crop.Height);
+            vw = Math.Max(1, _crop.Width * fit);
+            vh = Math.Max(1, _crop.Height * fit);
+            vx = tl.X + (areaW - vw) / 2;
+            vy = tl.Y + (areaH - vh) / 2;
+        }
+        _video.SetBounds((int)vx, (int)vy, Math.Max(1, (int)vw), Math.Max(1, (int)vh));
         UpdateThumbProps();
     }
 
@@ -353,6 +374,8 @@ public partial class MainWindow : Window
         if (p != "firefox" && !isChromium) return;
         _browserWarned = true;
 
+        if (isChromium && BrowserAlreadyHasFlag(info.ProcessName)) return;
+
         if (!isChromium)
         {
             _tray?.ShowBalloonTip(9000, Loc.BrowserHintTitle, Loc.BrowserHintText, ToolTipIcon.Info);
@@ -361,6 +384,24 @@ public partial class MainWindow : Window
         if (System.Windows.MessageBox.Show(this, Loc.RelaunchText, Loc.RelaunchTitle,
                 MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             RelaunchBrowser(info);
+    }
+
+    /// <summary>True when some process of this browser already runs with the
+    /// anti-occlusion flag — no restart needed in that case.</summary>
+    private static bool BrowserAlreadyHasFlag(string processName)
+    {
+        try
+        {
+            using var q = new System.Management.ManagementObjectSearcher(
+                "SELECT CommandLine FROM Win32_Process WHERE Name = '" +
+                processName.Replace("'", "") + ".exe'");
+            foreach (var o in q.Get())
+                if ((o["CommandLine"] as string ?? "")
+                        .Contains("disable-backgrounding-occluded-windows", StringComparison.OrdinalIgnoreCase))
+                    return true;
+        }
+        catch { }
+        return false;
     }
 
     private void RelaunchBrowser(WindowInfo info)
@@ -436,16 +477,8 @@ public partial class MainWindow : Window
         GetClientRect(_video.Hwnd, out var host);
         if (host.Width <= 0 || host.Height <= 0 || _crop.Width <= 0 || _crop.Height <= 0) return;
 
-        var fit = Math.Min(host.Width / (double)_crop.Width, host.Height / (double)_crop.Height);
-        var dw = Math.Max(1, (int)(_crop.Width * fit));
-        var dh = Math.Max(1, (int)(_crop.Height * fit));
-        _destRect = new RECT   // video window client coords — same space as its mouse messages
-        {
-            Left = (host.Width - dw) / 2,
-            Top = (host.Height - dh) / 2,
-        };
-        _destRect.Right = _destRect.Left + dw;
-        _destRect.Bottom = _destRect.Top + dh;
+        // the video window is already sized to the image — fill it entirely
+        _destRect = new RECT { Left = 0, Top = 0, Right = host.Width, Bottom = host.Height };
 
         var props = new DWM_THUMBNAIL_PROPERTIES
         {
@@ -569,16 +602,20 @@ public partial class MainWindow : Window
         _crop = _sourceSize;
         _cropMode = false;
         _cropDragging = false;
-        UpdateThumbProps();
+        UpdateVideoBounds();
         UpdateStatus();
     }
 
     private void HandleCropMessage(VideoWindow.ChildMessage m)
     {
+        if (m.Msg != WM_MOUSEMOVE)
+            try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppSettings.DataDir, "debug.log"),
+                $"crop msg=0x{m.Msg:X} drag={_cropDragging}\n"); } catch { }
         switch ((int)m.Msg)
         {
             case WM_LBUTTONDOWN:
                 _cropDragging = true;
+                SetCapture(_video.Hwnd);   // keep receiving the drag past the window edge
                 _cropAnchor = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
                 _cropAtDragStart = _crop;
                 _destRectAtDragStart = _destRect;
@@ -586,21 +623,15 @@ public partial class MainWindow : Window
             case WM_MOUSEMOVE when _cropDragging:
             {
                 var cur = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
-                _video.SetMarquee(new RECT
-                {
-                    Left = (int)Math.Min(_cropAnchor.X, cur.X),
-                    Top = (int)Math.Min(_cropAnchor.Y, cur.Y),
-                    Right = (int)Math.Max(_cropAnchor.X, cur.X),
-                    Bottom = (int)Math.Max(_cropAnchor.Y, cur.Y),
-                });
+                ShowMarquee(_cropAnchor, cur);
                 break;
             }
-            case WM_LBUTTONUP:
+            case WM_LBUTTONUP when _cropDragging:
             {
                 var cur = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
-                _video.SetMarquee(null);
-                _cropDragging = false;
-                _cropMode = false;
+                _cropDragging = false;   // clear BEFORE ReleaseCapture: it fires
+                ReleaseCapture();        // WM_CAPTURECHANGED synchronously and the
+                HideMarquee();           // re-grab handler must see drag as finished
                 var (x1, y1) = FrozenToSource(_cropAnchor);
                 var (x2, y2) = FrozenToSource(cur);
                 var crop = new RECT
@@ -611,26 +642,52 @@ public partial class MainWindow : Window
                     Bottom = Clamp((int)Math.Max(y1, y2), 0, _sourceSize.Height),
                 };
                 if (crop.Width >= 16 && crop.Height >= 16)
+                {
                     _crop = crop;
-                else
-                    _crop = _cropBeforeMode;
-                UpdateThumbProps();
-                UpdateStatus();
-                break;
+                    _cropMode = false;
+                    UpdateVideoBounds();
+                    UpdateStatus();
+                }
+                break;   // a bare click keeps crop mode — just try dragging again
             }
             case WM_RBUTTONDOWN:
                 EndCrop(cancel: true);
                 break;
+            case WM_CAPTURECHANGED when _cropDragging:
+                if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0)
+                    SetCapture(_video.Hwnd);   // somebody stole the stroke — take it back
+                else
+                {
+                    _cropDragging = false;     // released outside — end the stroke cleanly
+                    HideMarquee();
+                }
+                break;
         }
     }
 
+    private void ShowMarquee(System.Windows.Point a, System.Windows.Point b)
+    {
+        _marquee ??= new MarqueeOverlay();
+        GetWindowRect(_video.Hwnd, out var vr);   // device px on screen
+        var dpi = VisualTreeHelper.GetDpi(this);
+        _marquee.Left = (vr.Left + Math.Min(a.X, b.X)) / dpi.DpiScaleX;
+        _marquee.Top = (vr.Top + Math.Min(a.Y, b.Y)) / dpi.DpiScaleY;
+        _marquee.Width = Math.Max(2, Math.Abs(b.X - a.X)) / dpi.DpiScaleX;
+        _marquee.Height = Math.Max(2, Math.Abs(b.Y - a.Y)) / dpi.DpiScaleY;
+        if (!_marquee.IsVisible) _marquee.Show();
+        _marquee.EnsureTopmost();
+    }
+
+    private void HideMarquee() => _marquee?.Hide();
+
     private void EndCrop(bool cancel)
     {
-        _video.SetMarquee(null);
-        if (cancel) _crop = _cropBeforeMode;
+        _cropDragging = false;   // before ReleaseCapture — see WM_LBUTTONUP note
         _cropMode = false;
-        _cropDragging = false;
-        UpdateThumbProps();
+        ReleaseCapture();
+        HideMarquee();
+        if (cancel) _crop = _cropBeforeMode;
+        UpdateVideoBounds();
         UpdateStatus();
     }
 
@@ -652,8 +709,11 @@ public partial class MainWindow : Window
 
     internal void OpenPicker()
     {
+        _settingsOpen = true;
         var dlg = new PickerWindow { Owner = this };
-        if (dlg.ShowDialog() == true && dlg.Selected is { } info)
+        var ok = dlg.ShowDialog();
+        _settingsOpen = false;
+        if (ok == true && dlg.Selected is { } info)
             SetMirrorSource(info);
     }
 
@@ -675,12 +735,33 @@ public partial class MainWindow : Window
         ApplyLanguage();
     }
 
+    private bool _compact;
+
+    private void OnWindowSizeChanged(object s, SizeChangedEventArgs e)
+    {
+        var compact = ActualWidth < 400;
+        if (compact == _compact) return;
+        _compact = compact;
+        ApplyButtonText();
+    }
+
+    /// <summary>Full labels normally, bare glyphs when the window is too
+    /// narrow to fit the text (tooltips always keep the full name).</summary>
+    private void ApplyButtonText()
+    {
+        BtnPick.Content = _compact ? "⧉" : Loc.PickWindow;
+        BtnCrop.Content = _compact ? "✂" : Loc.Crop;
+        BtnFit.Content = _compact ? "⛶" : Loc.Fit;
+        BtnSettings.Content = _compact ? "⚙" : Loc.Settings;
+        BtnPick.ToolTip = Loc.PickWindow;
+        BtnCrop.ToolTip = Loc.Crop;
+        BtnFit.ToolTip = Loc.Fit;
+        BtnSettings.ToolTip = Loc.Settings;
+    }
+
     internal void ApplyLanguage()
     {
-        BtnPick.Content = Loc.PickWindow;
-        BtnCrop.Content = Loc.Crop;
-        BtnFit.Content = Loc.Fit;
-        BtnSettings.Content = Loc.Settings;
+        ApplyButtonText();
         EmptyHint.Text = Loc.EmptyHint(ToggleHotkeyName(), HideHotkeyName());
         UpdateStatus();
         UpdateTrayMenu();
@@ -696,7 +777,7 @@ public partial class MainWindow : Window
     {
         if (!_interactive) return;
         StatusText.Text = _thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero
-            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName())
+            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName())
             : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName());
     }
 
