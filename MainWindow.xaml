@@ -35,7 +35,6 @@
                         <Button x:Name="BtnPick" Click="OnPickWindow"/>
                         <Button x:Name="BtnCrop" Click="OnBeginCrop"/>
                         <Button x:Name="BtnFit" Click="OnResetCrop"/>
-                        <Button x:Name="BtnHidden" Click="OnHiddenMode"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="BtnSettings" Click="OnSettings"/>

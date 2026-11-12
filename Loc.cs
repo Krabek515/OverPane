@@ -47,21 +47,9 @@ public static class Loc
         ? "Не удаётся отразить это окно."
         : "Cannot mirror this window.";
 
-    public static string BrowserHintTitle => Ru
-        ? "Браузер может замирать"
-        : "Browser may freeze";
-
-    public static string BrowserHintText => Ru
-        ? "Если видео встаёт, когда окно браузера полностью закрыто другим окном — перезапусти браузер с флагом --disable-backgrounding-occluded-windows"
-        : "If the video freezes while the browser window is fully covered, relaunch the browser with --disable-backgrounding-occluded-windows";
-
-    public static string RelaunchTitle => Ru
-        ? "Перезапустить браузер?"
-        : "Restart browser?";
-
-    public static string RelaunchText => Ru
-        ? "Браузер встаёт на паузу, когда его окно полностью закрыто другим окном — видео в зеркале будет замерзать.\n\nПерезапустить его сейчас с нужным параметром? Все вкладки восстановятся автоматически."
-        : "Browsers pause rendering while fully covered by another window, so the mirrored video will freeze.\n\nRestart it now with the needed flag? All tabs will be restored automatically.";
+    public static string BrowserFreezeNote => Ru
+        ? "firefox может замирать под окнами"
+        : "firefox may freeze while covered";
 
     public static string RestartingBrowser => Ru
         ? "Перезапускаю браузер…"
@@ -86,9 +74,9 @@ public static class Loc
     public static string ModeHidden => Ru ? "Без панели" : "No UI";
     public static string ModeGhost => Ru ? "Призрак" : "Ghost";
 
-    public static string SourceMinimized(string title) => Ru
-        ? $"Зеркало: {title}   ·   источник свёрнут — кадр заморожен"
-        : $"Mirroring: {title}   ·   source minimized — frame frozen";
+    public static string MinimizedNote => Ru
+        ? "источник свёрнут — кадр заморожен"
+        : "source minimized — frame frozen";
     public static string TrayExit => Ru ? "Выход" : "Exit";
 
     // picker

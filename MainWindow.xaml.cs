@@ -260,6 +260,12 @@ public partial class MainWindow : Window
     /// follows source window resizes — runs every 500 ms.</summary>
     private void OnSyncTick(object? sender, EventArgs e)
     {
+        // browsers launched at any moment get the anti-occlusion flag for free
+        if (++_browserScan >= 8)
+        {
+            _browserScan = 0;
+            System.Threading.Tasks.Task.Run(ScanBrowsers);
+        }
         if (_hwnd == IntPtr.Zero || _video.Hwnd == IntPtr.Zero || !IsVisible) return;
         if (_cropDragging) return;   // any window op mid-stroke can drop the marquee behind the video
         if (!_settingsOpen)   // a modal dialog is up: let it stay above the video window
@@ -381,6 +387,7 @@ public partial class MainWindow : Window
             _thumb = IntPtr.Zero;
         }
         _sourceHwnd = info.Hwnd;
+        _sourceProc = info.ProcessName;
 
         if (DwmRegisterThumbnail(_video.Hwnd, _sourceHwnd, out _thumb) != 0)
         {
@@ -401,32 +408,58 @@ public partial class MainWindow : Window
         UpdateThumbProps();
         if (_mode != OverlayMode.Ghost) Keyboard.Focus(MirrorArea);
         UpdateStatus();
-        WarnIfBrowser(info);
+        EnsureBrowserFlag(info);
     }
 
-    private bool _browserWarned;
+    private static readonly string[] ChromiumNames =
+        { "chrome", "msedge", "brave", "opera", "opera_gx", "vivaldi", "yandex", "arc" };
 
-    /// <summary>Browsers pause rendering when fully covered by another window.
-    /// Offer to relaunch Chromium-family browsers with the flag that disables
-    /// that throttling, restoring the previous session and re-attaching.</summary>
-    private void WarnIfBrowser(WindowInfo info)
+    private static bool IsChromium(string processName) =>
+        ChromiumNames.Contains(processName.ToLowerInvariant());
+
+    private readonly object _relaunchLock = new();
+    private readonly HashSet<string> _relaunching = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _relaunchAttempts = new(StringComparer.OrdinalIgnoreCase);
+    private int _browserScan;
+    private string _sourceProc = "";
+
+    /// <summary>Picked a Chromium browser without the anti-occlusion flag —
+    /// relaunch it silently (session is restored) and re-attach.</summary>
+    private void EnsureBrowserFlag(WindowInfo info)
     {
-        if (_browserWarned) return;
-        var p = info.ProcessName.ToLowerInvariant();
-        var isChromium = p is "chrome" or "msedge" or "brave" or "opera" or "opera_gx" or "vivaldi" or "yandex" or "arc";
-        if (p != "firefox" && !isChromium) return;
-        _browserWarned = true;
-
-        if (isChromium && BrowserAlreadyHasFlag(info.ProcessName)) return;
-
-        if (!isChromium)
+        if (!IsChromium(info.ProcessName) || BrowserAlreadyHasFlag(info.ProcessName)) return;
+        var name = info.ProcessName.ToLowerInvariant();
+        lock (_relaunchLock)
         {
-            _tray?.ShowBalloonTip(9000, Loc.BrowserHintTitle, Loc.BrowserHintText, ToolTipIcon.Info);
-            return;
+            if (!_relaunching.Add(name)) return;
+            _relaunchAttempts[name] = _relaunchAttempts.GetValueOrDefault(name) + 1;
         }
-        if (System.Windows.MessageBox.Show(this, Loc.RelaunchText, Loc.RelaunchTitle,
-                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-            RelaunchBrowser(info);
+        RelaunchBrowser(name, reattach: true);
+    }
+
+    /// <summary>Runs on a worker thread every few seconds: any supported
+    /// browser launched while OverPane is alive gets restarted with the
+    /// anti-occlusion flag automatically. Capped per browser per session so
+    /// a deliberately flagless launch can still win.</summary>
+    private void ScanBrowsers()
+    {
+        foreach (var name in ChromiumNames)
+        {
+            try
+            {
+                if (System.Diagnostics.Process.GetProcessesByName(name).Length == 0) continue;
+                if (BrowserAlreadyHasFlag(name)) continue;
+                lock (_relaunchLock)
+                {
+                    var n = _relaunchAttempts.GetValueOrDefault(name);
+                    if (_relaunching.Contains(name) || n >= 2) continue;
+                    _relaunchAttempts[name] = n + 1;
+                    _relaunching.Add(name);
+                }
+                RelaunchBrowser(name, reattach: false);
+            }
+            catch { }
+        }
     }
 
     /// <summary>True when some process of this browser already runs with the
@@ -447,22 +480,23 @@ public partial class MainWindow : Window
         return false;
     }
 
-    private void RelaunchBrowser(WindowInfo info)
+    private void RelaunchBrowser(string name, bool reattach)
     {
-        GetWindowThreadProcessId(info.Hwnd, out var pid);
-        string exe, name;
+        string exe;
         try
         {
-            var p = System.Diagnostics.Process.GetProcessById((int)pid);
-            name = p.ProcessName;
-            exe = p.MainModule?.FileName ?? "";
+            exe = System.Diagnostics.Process.GetProcessesByName(name)
+                .Select(x => { try { return x.MainModule?.FileName; } catch { return null; } })
+                .FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "";
         }
-        catch { return; }
-        if (string.IsNullOrEmpty(exe)) return;
+        catch { exe = ""; }
+        if (string.IsNullOrEmpty(exe)) { lock (_relaunchLock) _relaunching.Remove(name); return; }
 
-        StatusText.Text = Loc.RestartingBrowser;
+        Dispatcher.BeginInvoke(() => StatusText.Text = Loc.RestartingBrowser);
         System.Threading.Tasks.Task.Run(() =>
         {
+          try
+          {
             // graceful close of every browser window first (saves the session)
             var pids = System.Diagnostics.Process.GetProcessesByName(name)
                 .Select(x => x.Id).ToHashSet();
@@ -490,19 +524,24 @@ public partial class MainWindow : Window
             }
             catch { }
 
-            // attach to the new window as soon as it appears
-            var until = Environment.TickCount64 + 20000;
-            while (Environment.TickCount64 < until)
+            if (reattach)
             {
-                var nw = WindowCatalog.GetCapturableWindows().FirstOrDefault(w =>
-                    w.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (nw is not null)
+                // attach to the new window as soon as it appears
+                var until = Environment.TickCount64 + 20000;
+                while (Environment.TickCount64 < until)
                 {
-                    Dispatcher.BeginInvoke(() => SetMirrorSource(nw));
-                    return;
+                    var nw = WindowCatalog.GetCapturableWindows().FirstOrDefault(w =>
+                        w.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (nw is not null)
+                    {
+                        Dispatcher.BeginInvoke(() => SetMirrorSource(nw));
+                        break;
+                    }
+                    System.Threading.Thread.Sleep(500);
                 }
-                System.Threading.Thread.Sleep(500);
             }
+          }
+          finally { lock (_relaunchLock) _relaunching.Remove(name); }
         });
     }
 
@@ -796,12 +835,10 @@ public partial class MainWindow : Window
         BtnPick.Content = _compact ? "⧉" : Loc.PickWindow;
         BtnCrop.Content = _compact ? "✂" : Loc.Crop;
         BtnFit.Content = _compact ? "⛶" : Loc.Fit;
-        BtnHidden.Content = _compact ? "▭" : Loc.ModeHidden;
         BtnSettings.Content = _compact ? "⚙" : Loc.Settings;
         BtnPick.ToolTip = Loc.PickWindow;
         BtnCrop.ToolTip = Loc.Crop;
         BtnFit.ToolTip = Loc.Fit;
-        BtnHidden.ToolTip = Loc.ModeHidden;
         BtnSettings.ToolTip = Loc.Settings;
     }
 
@@ -825,17 +862,16 @@ public partial class MainWindow : Window
     {
         if (_mode == OverlayMode.Ghost) return;
         StatusText.Text = _thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero
-            ? (_sourceIconic
-                ? Loc.SourceMinimized(_settings.LastSourceTitle)
-                : Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName()))
+            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName())
+                + (_sourceIconic ? "   ·   " + Loc.MinimizedNote
+                   : _sourceProc.Equals("firefox", StringComparison.OrdinalIgnoreCase)
+                       ? "   ·   " + Loc.BrowserFreezeNote : "")
             : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName());
     }
 
     private void OnDragHandle(object s, MouseButtonEventArgs e) => DragMove();
 
     private void OnHide(object s, RoutedEventArgs e) => ToggleVisibility();
-
-    private void OnHiddenMode(object s, RoutedEventArgs e) => ToggleHidden();
 
     private void OnClose(object s, RoutedEventArgs e) => Close();
 
