@@ -1,0 +1,74 @@
+<Window x:Class="OverPane.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:OverPane"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="OverPane" Width="560" Height="360" MinWidth="220" MinHeight="140"
+        WindowStyle="None" ResizeMode="NoResize" Topmost="True" AllowsTransparency="False"
+        ShowInTaskbar="False" Background="#FF101010"
+        SourceInitialized="OnSourceInitialized" Closing="OnWindowClosing">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#2E2E2E"/>
+            <Setter Property="Foreground" Value="#EEE"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="Margin" Value="3,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="Chrome" BorderBrush="#3FA9F5" BorderThickness="0" SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel x:Name="Toolbar" Grid.Row="0" Visibility="Collapsed" Background="#F01B1B1B">
+                <Grid Height="34">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="⠿" Foreground="#777" Cursor="SizeAll" Padding="8,0"
+                                   VerticalAlignment="Center" MouseLeftButtonDown="OnDragHandle"/>
+                        <Button Content="Mirror" Click="OnShowMirror"/>
+                        <Button Content="Web" Click="OnShowWeb"/>
+                        <Button Content="Media" Click="OnShowMedia"/>
+                        <Button x:Name="BtnPick" Content="Pick" Click="OnPickWindow" Margin="12,0,3,0"/>
+                        <Button x:Name="BtnCrop" Content="Crop" Click="OnBeginCrop"/>
+                        <Button x:Name="BtnResetCrop" Content="Fit" Click="OnResetCrop"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Slider x:Name="OpacitySlider" Width="70" Minimum="0.25" Maximum="1"
+                                VerticalAlignment="Center" ValueChanged="OnOpacityChanged"/>
+                        <Button Content="_" Click="OnHide" Width="26" Padding="0,3"/>
+                        <Button Content="✕" Click="OnClose" Width="26" Padding="0,3" Margin="3,0,6,0"/>
+                    </StackPanel>
+                </Grid>
+                <StackPanel x:Name="WebBar" Orientation="Horizontal" Height="30" Visibility="Collapsed" Margin="6,0,6,4">
+                    <TextBox x:Name="AddressBox" Background="#2A2A2A" Foreground="#EEE" BorderThickness="0"
+                             VerticalContentAlignment="Center" Padding="6,0" KeyDown="OnAddressKeyDown"/>
+                    <Button Content="Go" Click="OnGo"/>
+                </StackPanel>
+                <TextBlock x:Name="StatusText" Foreground="#8AFFFFFF" FontSize="11" Margin="8,0,4,4" Text=""/>
+            </StackPanel>
+
+            <Grid x:Name="ContentArea" Grid.Row="1">
+                <TextBlock x:Name="EmptyHint" Foreground="#777" FontSize="13" TextWrapping="Wrap"
+                           TextAlignment="Center" VerticalAlignment="Center" Margin="20"
+                           Text="OverPane&#x0a;Press Scroll Lock to control me."/>
+                <local:ThumbnailHost x:Name="MirrorHost" Visibility="Collapsed" SizeChanged="OnMirrorSizeChanged"/>
+                <wv2:WebView2 x:Name="Browser" Visibility="Collapsed"/>
+                <Grid x:Name="MediaPanel" Visibility="Collapsed" Background="#181818">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock x:Name="NowPlaying" Foreground="#EEE" FontSize="14"
+                                   TextAlignment="Center" TextWrapping="Wrap" Margin="12,0,12,12" Text="—"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button Content="⏮" Click="OnMediaPrev" FontSize="15"/>
+                            <Button Content="⏯" Click="OnMediaToggle" FontSize="15" Padding="14,3"/>
+                            <Button Content="⏭" Click="OnMediaNext" FontSize="15"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
