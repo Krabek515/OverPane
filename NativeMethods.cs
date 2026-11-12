@@ -6,6 +6,9 @@ namespace OverPane;
 internal static class NativeMethods
 {
     public const int GWL_EXSTYLE = -20;
+    public const int GWL_STYLE = -16;
+
+    public const uint WS_THICKFRAME = 0x00040000;
 
     public const long WS_EX_TRANSPARENT = 0x00000020L;
     public const long WS_EX_NOACTIVATE = 0x08000000L;
@@ -26,6 +29,7 @@ internal static class NativeMethods
     public const int WM_KEYUP = 0x0101;
     public const int WM_SYSCOMMAND = 0x0112;
     public const int WM_MOUSEMOVE = 0x0200;
+    public const int WM_CLOSE = 0x0010;
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_LBUTTONUP = 0x0202;
     public const int WM_RBUTTONDOWN = 0x0204;
@@ -77,6 +81,12 @@ internal static class NativeMethods
     public const int DWM_TNP_SOURCECLIENTAREAONLY = 0x00000010;
 
     public const int WH_MOUSE_LL = 14;
+    public const int WH_KEYBOARD_LL = 13;
+
+    public const int WM_KEYDOWN_LL = 0x0100;
+    public const int WM_KEYUP_LL = 0x0101;
+    public const int WM_SYSKEYDOWN_LL = 0x0104;
+    public const int WM_SYSKEYUP_LL = 0x0105;
     public const uint GA_ROOT = 2;
 
     public const long WS_EX_LAYERED = 0x00080000L;
@@ -112,6 +122,28 @@ internal static class NativeMethods
         public byte opacity;
         [MarshalAs(UnmanagedType.Bool)] public bool fVisible;
         [MarshalAs(UnmanagedType.Bool)] public bool fSourceClientAreaOnly;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PAINTSTRUCT
+    {
+        public IntPtr hdc;
+        public bool fErase;
+        public RECT rcPaint;
+        public bool fRestore;
+        public bool fIncUpdate;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+        public byte[] rgbReserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -170,7 +202,7 @@ internal static class NativeMethods
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT Point);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
-    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateWindowEx(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int X, int Y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool DestroyWindow(IntPtr hWnd);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -185,6 +217,15 @@ internal static class NativeMethods
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     [DllImport("gdi32.dll")] public static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+    [DllImport("user32.dll")] public static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+    [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreatePen(int fnPenStyle, int nWidth, uint crColor);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+    [DllImport("gdi32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool DeleteObject(IntPtr hObject);
+    [DllImport("gdi32.dll")] public static extern IntPtr GetStockObject(int fnObject);
+    [DllImport("gdi32.dll")] public static extern int SetROP2(IntPtr hdc, int fnDrawMode);
+    [DllImport("gdi32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static extern bool Rectangle(IntPtr hdc, int l, int t, int r, int b);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? lpModuleName);
     [DllImport("dwmapi.dll")] public static extern int DwmRegisterThumbnail(IntPtr dest, IntPtr src, out IntPtr thumb);
     [DllImport("dwmapi.dll")] public static extern int DwmUnregisterThumbnail(IntPtr thumb);

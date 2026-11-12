@@ -45,6 +45,7 @@ The tray icon's context menu offers the same actions plus Exit.
 - Games must run in **borderless windowed** mode. True exclusive fullscreen bypasses the Windows compositor, so no normal window can draw over it (only injected overlays like Steam's can, which is out of scope and unfriendly to anti-cheat).
 - DRM video (Netflix etc.) shows black in mirror mode — that is deliberate OS-level capture protection.
 - Click/key forwarding into the mirrored window is best-effort: it works with browsers and most players, but apps that require real foreground focus may not respond.
+- **Browsers freeze while fully covered.** Chrome and friends pause rendering when their window is completely occluded, so the mirror shows a stale frame. Relaunch the browser with `--disable-backgrounding-occluded-windows` (e.g. append it to the Target field of the Chrome shortcut) to keep it live. Regular apps like video players are unaffected.
 
 ## Build
 

@@ -47,6 +47,26 @@ public static class Loc
         ? "Не удаётся отразить это окно."
         : "Cannot mirror this window.";
 
+    public static string BrowserHintTitle => Ru
+        ? "Браузер может замирать"
+        : "Browser may freeze";
+
+    public static string BrowserHintText => Ru
+        ? "Если видео встаёт, когда окно браузера полностью закрыто другим окном — перезапусти браузер с флагом --disable-backgrounding-occluded-windows"
+        : "If the video freezes while the browser window is fully covered, relaunch the browser with --disable-backgrounding-occluded-windows";
+
+    public static string RelaunchTitle => Ru
+        ? "Перезапустить браузер?"
+        : "Restart browser?";
+
+    public static string RelaunchText => Ru
+        ? "Браузер встаёт на паузу, когда его окно полностью закрыто другим окном — видео в зеркале будет замерзать.\n\nПерезапустить его сейчас с нужным параметром? Все вкладки восстановятся автоматически."
+        : "Browsers pause rendering while fully covered by another window, so the mirrored video will freeze.\n\nRestart it now with the needed flag? All tabs will be restored automatically.";
+
+    public static string RestartingBrowser => Ru
+        ? "Перезапускаю браузер…"
+        : "Restarting browser…";
+
     // settings
     public static string LanguageLabel => Ru ? "Язык" : "Language";
     public static string SystemDefault => Ru ? "Как в системе" : "System default";

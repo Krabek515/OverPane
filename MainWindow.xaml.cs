@@ -27,6 +27,10 @@ public partial class MainWindow : Window
     private IntPtr _sourceHwnd;
     private IntPtr _lastForeground;
     private bool _interactive;
+    private bool _settingsOpen;
+    private readonly HotkeyHook _hotkeys = new();
+    private readonly System.Windows.Threading.DispatcherTimer _sync = new()
+        { Interval = TimeSpan.FromMilliseconds(500) };
     private bool _cropMode;
     private bool _cropDragging;
 
@@ -47,6 +51,8 @@ public partial class MainWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+        var st = GetWindowLongPtr(_hwnd, GWL_STYLE).ToInt64();
+        SetWindowLongPtr(_hwnd, GWL_STYLE, new IntPtr(st | WS_THICKFRAME));
 
         Left = _settings.Left;
         Top = _settings.Top;
@@ -57,14 +63,16 @@ public partial class MainWindow : Window
 
         _video.Create(_hwnd);
         _video.MessageReceived += OnVideoMessage;
+        _hotkeys.ComboPressed += OnHotkeyCombo;
         LocationChanged += (_, _) => UpdateVideoBounds();
         SizeChanged += (_, _) => UpdateVideoBounds();
         PreviewKeyDown += OnKeyForward;
         PreviewKeyUp += OnKeyForward;
+        _sync.Tick += OnSyncTick;
+        _sync.Start();
 
         SetInteractive();
         RebindHotkeys();
-        RegisterHotKey(_hwnd, HotkeyToggleBackup, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)'M');
         InitTray();
         ApplyLanguage();
         SetOverlayOpacity(_settings.Opacity);
@@ -130,20 +138,7 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_HOTKEY)
-        {
-            switch (wParam.ToInt32())
-            {
-                case HotkeyShowHide:
-                    ToggleVisibility();
-                    break;
-                case HotkeyToggle:
-                case HotkeyToggleBackup:
-                    if (_interactive) SetGhost(); else SetInteractive();
-                    break;
-            }
-        }
-        else if (msg == WM_NCHITTEST && _interactive)
+        if (msg == WM_NCHITTEST && _interactive)
         {
             var p = new POINT { X = LoWord(lParam), Y = HiWord(lParam) };
             ScreenToClient(_hwnd, ref p);
@@ -184,16 +179,28 @@ public partial class MainWindow : Window
         UpdateTrayMenu();
     }
 
-    // ---------- hotkeys (configurable) ----------
+    // ---------- hotkeys (configurable, low-level hook) ----------
 
     internal void RebindHotkeys()
     {
-        UnregisterHotKey(_hwnd, HotkeyShowHide);
-        UnregisterHotKey(_hwnd, HotkeyToggle);
-        RegisterHotKey(_hwnd, HotkeyShowHide,
-            _settings.HideModifiers | MOD_NOREPEAT, _settings.HideKey);
-        RegisterHotKey(_hwnd, HotkeyToggle,
-            _settings.HotkeyModifiers | MOD_NOREPEAT, _settings.HotkeyKey);
+        _hotkeys.SetCombo(HotkeyShowHide, _settings.HideModifiers, _settings.HideKey);
+        _hotkeys.SetCombo(HotkeyToggle, _settings.HotkeyModifiers, _settings.HotkeyKey);
+        _hotkeys.SetCombo(HotkeyToggleBackup, MOD_CONTROL | MOD_ALT, (uint)'M');
+    }
+
+    private void OnHotkeyCombo(int id)
+    {
+        if (_settingsOpen) return;
+        switch (id)
+        {
+            case HotkeyShowHide:
+                ToggleVisibility();
+                break;
+            case HotkeyToggle:
+            case HotkeyToggleBackup:
+                if (_interactive) SetGhost(); else SetInteractive();
+                break;
+        }
     }
 
     internal string ToggleHotkeyName() => HotkeyName(_settings.HotkeyModifiers, _settings.HotkeyKey);
@@ -224,6 +231,31 @@ public partial class MainWindow : Window
 
     private void OnGripResize(object sender, MouseButtonEventArgs e) =>
         SendMessage(_hwnd, WM_NCLBUTTONDOWN, (IntPtr)HTBOTTOMRIGHT, IntPtr.Zero);
+
+    /// <summary>Self-healing sync: re-asserts topmost, video bounds/alpha, and
+    /// follows source window resizes — runs every 500 ms.</summary>
+    private void OnSyncTick(object? sender, EventArgs e)
+    {
+        if (_hwnd == IntPtr.Zero || _video.Hwnd == IntPtr.Zero || !IsVisible) return;
+        SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // stay topmost
+        _video.SetTopmost();
+        UpdateVideoBounds();
+        _video.SetAlpha(_settings.Opacity);
+        if (_thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero)
+        {
+            GetClientRect(_sourceHwnd, out var sz);
+            if (sz.Width != _sourceSize.Width || sz.Height != _sourceSize.Height)
+            {
+                _sourceSize = sz;
+                _crop.Left = Clamp(_crop.Left, 0, sz.Width);
+                _crop.Top = Clamp(_crop.Top, 0, sz.Height);
+                _crop.Right = Clamp(_crop.Right, _crop.Left + 1, sz.Width);
+                _crop.Bottom = Clamp(_crop.Bottom, _crop.Top + 1, sz.Height);
+                UpdateThumbProps();
+            }
+        }
+    }
 
     /// <summary>Moves the raw video window so it exactly covers the WPF mirror area.</summary>
     private void UpdateVideoBounds()
@@ -305,6 +337,89 @@ public partial class MainWindow : Window
         UpdateThumbProps();
         if (_interactive) Keyboard.Focus(MirrorArea);
         UpdateStatus();
+        WarnIfBrowser(info);
+    }
+
+    private bool _browserWarned;
+
+    /// <summary>Browsers pause rendering when fully covered by another window.
+    /// Offer to relaunch Chromium-family browsers with the flag that disables
+    /// that throttling, restoring the previous session and re-attaching.</summary>
+    private void WarnIfBrowser(WindowInfo info)
+    {
+        if (_browserWarned) return;
+        var p = info.ProcessName.ToLowerInvariant();
+        var isChromium = p is "chrome" or "msedge" or "brave" or "opera" or "opera_gx" or "vivaldi" or "yandex" or "arc";
+        if (p != "firefox" && !isChromium) return;
+        _browserWarned = true;
+
+        if (!isChromium)
+        {
+            _tray?.ShowBalloonTip(9000, Loc.BrowserHintTitle, Loc.BrowserHintText, ToolTipIcon.Info);
+            return;
+        }
+        if (System.Windows.MessageBox.Show(this, Loc.RelaunchText, Loc.RelaunchTitle,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            RelaunchBrowser(info);
+    }
+
+    private void RelaunchBrowser(WindowInfo info)
+    {
+        GetWindowThreadProcessId(info.Hwnd, out var pid);
+        string exe, name;
+        try
+        {
+            var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            name = p.ProcessName;
+            exe = p.MainModule?.FileName ?? "";
+        }
+        catch { return; }
+        if (string.IsNullOrEmpty(exe)) return;
+
+        StatusText.Text = Loc.RestartingBrowser;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            // graceful close of every browser window first (saves the session)
+            var pids = System.Diagnostics.Process.GetProcessesByName(name)
+                .Select(x => x.Id).ToHashSet();
+            EnumWindows((h, _) =>
+            {
+                GetWindowThreadProcessId(h, out var wpid);
+                if (pids.Contains((int)wpid)) PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                return true;
+            }, IntPtr.Zero);
+
+            var deadline = Environment.TickCount64 + 8000;
+            Func<bool> anyAlive = () => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
+            while (Environment.TickCount64 < deadline && anyAlive())
+                System.Threading.Thread.Sleep(200);
+            foreach (var x in System.Diagnostics.Process.GetProcessesByName(name))
+            {
+                try { if (!x.HasExited) x.Kill(); } catch { }
+            }
+
+            System.Threading.Thread.Sleep(1000);
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    exe, "--disable-backgrounding-occluded-windows --restore-last-session"));
+            }
+            catch { }
+
+            // attach to the new window as soon as it appears
+            var until = Environment.TickCount64 + 20000;
+            while (Environment.TickCount64 < until)
+            {
+                var nw = WindowCatalog.GetCapturableWindows().FirstOrDefault(w =>
+                    w.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (nw is not null)
+                {
+                    Dispatcher.BeginInvoke(() => SetMirrorSource(nw));
+                    return;
+                }
+                System.Threading.Thread.Sleep(500);
+            }
+        });
     }
 
     private void TryReattachSource()
@@ -471,6 +586,21 @@ public partial class MainWindow : Window
             case WM_MOUSEMOVE when _cropDragging:
             {
                 var cur = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
+                _video.SetMarquee(new RECT
+                {
+                    Left = (int)Math.Min(_cropAnchor.X, cur.X),
+                    Top = (int)Math.Min(_cropAnchor.Y, cur.Y),
+                    Right = (int)Math.Max(_cropAnchor.X, cur.X),
+                    Bottom = (int)Math.Max(_cropAnchor.Y, cur.Y),
+                });
+                break;
+            }
+            case WM_LBUTTONUP:
+            {
+                var cur = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
+                _video.SetMarquee(null);
+                _cropDragging = false;
+                _cropMode = false;
                 var (x1, y1) = FrozenToSource(_cropAnchor);
                 var (x2, y2) = FrozenToSource(cur);
                 var crop = new RECT
@@ -481,17 +611,13 @@ public partial class MainWindow : Window
                     Bottom = Clamp((int)Math.Max(y1, y2), 0, _sourceSize.Height),
                 };
                 if (crop.Width >= 16 && crop.Height >= 16)
-                {
                     _crop = crop;
-                    UpdateThumbProps();
-                }
-                break;
-            }
-            case WM_LBUTTONUP:
-                _cropDragging = false;
-                _cropMode = false;
+                else
+                    _crop = _cropBeforeMode;
+                UpdateThumbProps();
                 UpdateStatus();
                 break;
+            }
             case WM_RBUTTONDOWN:
                 EndCrop(cancel: true);
                 break;
@@ -500,6 +626,7 @@ public partial class MainWindow : Window
 
     private void EndCrop(bool cancel)
     {
+        _video.SetMarquee(null);
         if (cancel) _crop = _cropBeforeMode;
         _cropMode = false;
         _cropDragging = false;
@@ -534,8 +661,10 @@ public partial class MainWindow : Window
 
     internal void OpenSettings()
     {
+        _settingsOpen = true;   // swallow hotkeys while binding
         var dlg = new SettingsWindow(this, _settings) { Owner = this };
         dlg.ShowDialog();
+        _settingsOpen = false;
     }
 
     /// <summary>Re-reads persisted settings after the settings dialog changed them.</summary>
@@ -581,8 +710,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
     {
-        for (var id = HotkeyShowHide; id <= HotkeyToggleBackup; id++)
-            UnregisterHotKey(_hwnd, id);
+        _hotkeys.Dispose();
         if (_thumb != IntPtr.Zero) DwmUnregisterThumbnail(_thumb);
         _video.Destroy();
 
