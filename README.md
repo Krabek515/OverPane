@@ -1,5 +1,7 @@
 # OverPane
 
+**[Русская версия](README.ru.md)**
+
 A floating always-on-top overlay for Windows. Watch a video, mirror any window, or control your music on top of a game or any other app — without ever minimizing it.
 
 ## How it works
@@ -43,5 +45,5 @@ Requires .NET 8 SDK (Windows).
 
 ```
 dotnet build OverPane.sln
-dotnet publish OverPane/OverPane.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
+dotnet publish OverPane.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true
 ```

@@ -82,7 +82,7 @@ public partial class MainWindow : Window
         }
         catch
         {
-            StatusText.Text = "WebView2 runtime unavailable — mirror mode still works.";
+            StatusText.Text = Loc.WebViewUnavailable;
         }
 
         await _media.InitializeAsync();
@@ -211,7 +211,7 @@ public partial class MainWindow : Window
         if (DwmRegisterThumbnail(MirrorHost.ChildHwnd, _sourceHwnd, out _thumb) != 0)
         {
             _sourceHwnd = IntPtr.Zero;
-            StatusText.Text = "Cannot mirror this window.";
+            StatusText.Text = Loc.CannotMirror;
             return;
         }
 
@@ -360,12 +360,12 @@ public partial class MainWindow : Window
     {
         if (_thumb == IntPtr.Zero)
         {
-            StatusText.Text = "Pick a window first (Mirror → Pick).";
+            StatusText.Text = Loc.PickFirst;
             return;
         }
         _cropMode = true;
         _cropBeforeMode = _crop;
-        StatusText.Text = "Crop: drag a rectangle on the image — Esc or right-click cancels.";
+        StatusText.Text = Loc.CropHint;
     }
 
     private void OnResetCrop(object sender, RoutedEventArgs e)
@@ -484,8 +484,8 @@ public partial class MainWindow : Window
     {
         if (!_interactive) return;
         StatusText.Text = _thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero
-            ? $"Mirroring: {_settings.LastSourceTitle}   ·   Scroll Lock — back to ghost"
-            : "Scroll Lock — back to ghost   ·   Ctrl+Alt+O — hide";
+            ? Loc.StatusMirroring(_settings.LastSourceTitle)
+            : Loc.StatusControl;
     }
 
     private void OnDragHandle(object s, MouseButtonEventArgs e) => DragMove();
@@ -514,7 +514,7 @@ public partial class MainWindow : Window
         var url = AddressBox.Text.Trim();
         if (url.Length == 0) return;
         if (!url.Contains("://")) url = "https://" + url;
-        try { Browser.Source = new Uri(url); } catch { StatusText.Text = "Bad address."; }
+        try { Browser.Source = new Uri(url); } catch { StatusText.Text = Loc.BadAddress; }
     }
 
     // ---------- media ----------

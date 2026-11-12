@@ -29,12 +29,12 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="⠿" Foreground="#777" Cursor="SizeAll" Padding="8,0"
                                    VerticalAlignment="Center" MouseLeftButtonDown="OnDragHandle"/>
-                        <Button Content="Mirror" Click="OnShowMirror"/>
-                        <Button Content="Web" Click="OnShowWeb"/>
-                        <Button Content="Media" Click="OnShowMedia"/>
-                        <Button x:Name="BtnPick" Content="Pick" Click="OnPickWindow" Margin="12,0,3,0"/>
-                        <Button x:Name="BtnCrop" Content="Crop" Click="OnBeginCrop"/>
-                        <Button x:Name="BtnResetCrop" Content="Fit" Click="OnResetCrop"/>
+                        <Button Content="{x:Static local:Loc.TabMirror}" Click="OnShowMirror"/>
+                        <Button Content="{x:Static local:Loc.TabWeb}" Click="OnShowWeb"/>
+                        <Button Content="{x:Static local:Loc.TabMedia}" Click="OnShowMedia"/>
+                        <Button x:Name="BtnPick" Content="{x:Static local:Loc.Pick}" Click="OnPickWindow" Margin="12,0,3,0"/>
+                        <Button x:Name="BtnCrop" Content="{x:Static local:Loc.Crop}" Click="OnBeginCrop"/>
+                        <Button x:Name="BtnResetCrop" Content="{x:Static local:Loc.Fit}" Click="OnResetCrop"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Slider x:Name="OpacitySlider" Width="70" Minimum="0.25" Maximum="1"
@@ -46,7 +46,7 @@
                 <StackPanel x:Name="WebBar" Orientation="Horizontal" Height="30" Visibility="Collapsed" Margin="6,0,6,4">
                     <TextBox x:Name="AddressBox" Background="#2A2A2A" Foreground="#EEE" BorderThickness="0"
                              VerticalContentAlignment="Center" Padding="6,0" KeyDown="OnAddressKeyDown"/>
-                    <Button Content="Go" Click="OnGo"/>
+                    <Button Content="{x:Static local:Loc.Go}" Click="OnGo"/>
                 </StackPanel>
                 <TextBlock x:Name="StatusText" Foreground="#8AFFFFFF" FontSize="11" Margin="8,0,4,4" Text=""/>
             </StackPanel>
@@ -54,7 +54,7 @@
             <Grid x:Name="ContentArea" Grid.Row="1">
                 <TextBlock x:Name="EmptyHint" Foreground="#777" FontSize="13" TextWrapping="Wrap"
                            TextAlignment="Center" VerticalAlignment="Center" Margin="20"
-                           Text="OverPane&#x0a;Press Scroll Lock to control me."/>
+                           Text="{x:Static local:Loc.EmptyHint}"/>
                 <local:ThumbnailHost x:Name="MirrorHost" Visibility="Collapsed" SizeChanged="OnMirrorSizeChanged"/>
                 <wv2:WebView2 x:Name="Browser" Visibility="Collapsed"/>
                 <Grid x:Name="MediaPanel" Visibility="Collapsed" Background="#181818">

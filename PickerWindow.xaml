@@ -1,7 +1,8 @@
 <Window x:Class="OverPane.PickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="OverPane — pick a window" Width="540" Height="420"
+        xmlns:local="clr-namespace:OverPane"
+        Title="{x:Static local:Loc.PickerTitle}" Width="540" Height="420"
         WindowStartupLocation="CenterOwner" Background="#151515" Foreground="#EEE"
         ShowInTaskbar="False">
     <Window.Resources>
@@ -20,11 +21,11 @@
     </Window.Resources>
     <DockPanel Margin="10">
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="#999" Margin="0,0,0,8"
-                   Text="Choose a window to mirror — or press «Pick by clicking» and click the window itself (right-click cancels)."/>
+                   Text="{x:Static local:Loc.PickerHint}"/>
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-            <Button Content="Refresh" Click="OnRefresh"/>
-            <Button Content="Pick by clicking" Click="OnPickByClick"/>
-            <Button Content="Cancel" IsCancel="True"/>
+            <Button Content="{x:Static local:Loc.Refresh}" Click="OnRefresh"/>
+            <Button Content="{x:Static local:Loc.PickByClick}" Click="OnPickByClick"/>
+            <Button Content="{x:Static local:Loc.CancelText}" IsCancel="True"/>
         </StackPanel>
         <ListBox x:Name="WindowList" MouseDoubleClick="OnAccept"/>
     </DockPanel>

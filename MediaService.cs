@@ -27,12 +27,12 @@ public sealed class MediaService
         try
         {
             var s = Session;
-            if (s is null) return "Nothing is playing";
+            if (s is null) return Loc.NothingPlaying;
             var p = await s.TryGetMediaPropertiesAsync();
             var artist = string.IsNullOrWhiteSpace(p.Artist) ? s.SourceAppUserModelId : p.Artist;
             return string.IsNullOrWhiteSpace(p.Title) ? artist : $"{p.Title}  —  {artist}";
         }
-        catch { return "Nothing is playing"; }
+        catch { return Loc.NothingPlaying; }
     }
 
     public async Task TogglePlayAsync()
