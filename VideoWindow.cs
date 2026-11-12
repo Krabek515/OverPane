@@ -40,9 +40,9 @@ public sealed class VideoWindow
 
     public void SetBounds(int x, int y, int w, int h)
     {
+        // No SetWindowRgn: a clipped region on a layered window paints a thin
+        // dark edge on some GPUs. Square corners, zero artifacts.
         SetWindowPos(Hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-        var rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, 14, 14);
-        SetWindowRgn(Hwnd, rgn, true);
     }
 
     public void SetTopmost() =>

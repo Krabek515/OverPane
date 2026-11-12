@@ -16,18 +16,25 @@ public partial class MainWindow : Window
     private const int HotkeyShowHide = 1;
     private const int HotkeyToggle = 2;
     private const int HotkeyToggleBackup = 3;   // Ctrl+Alt+M, always active
+    private const int HotkeyCinema = 4;
     private const int ResizeBorder = 12;
 
     private readonly AppSettings _settings = AppSettings.Load();
     private NotifyIcon? _tray;
     private ToolStripMenuItem? _menuShowHide;
+    private ToolStripMenuItem? _menuModeControl;
+    private ToolStripMenuItem? _menuModeHidden;
+    private ToolStripMenuItem? _menuModeGhost;
+    private ToolStripMenuItem? _menuSettings;
+    private ToolStripMenuItem? _menuExit;
 
     private IntPtr _hwnd;
     private readonly VideoWindow _video = new();
     private IntPtr _thumb;
     private IntPtr _sourceHwnd;
     private IntPtr _lastForeground;
-    private bool _interactive;
+    private enum OverlayMode { Control, Hidden, Ghost }
+    private OverlayMode _mode = OverlayMode.Control;
     private bool _settingsOpen;
     private readonly HotkeyHook _hotkeys = new();
     private readonly System.Windows.Threading.DispatcherTimer _sync = new()
@@ -43,6 +50,7 @@ public partial class MainWindow : Window
     private RECT _destRectAtDragStart;
     private System.Windows.Point _cropAnchor;
     private MarqueeOverlay? _marquee;
+    private bool _sourceIconic;
 
     public MainWindow()
     {
@@ -73,7 +81,7 @@ public partial class MainWindow : Window
         _sync.Tick += OnSyncTick;
         _sync.Start();
 
-        SetInteractive();
+        ApplyMode(OverlayMode.Control);
         RebindHotkeys();
         InitTray();
         ApplyLanguage();
@@ -89,36 +97,44 @@ public partial class MainWindow : Window
 
     // ---------- mode switching ----------
 
-    private void SetGhost()
+    /// <summary>Three overlay modes: Control — UI + input, Hidden — input
+    /// without any UI, Ghost — click-through. UI is Hidden (never Collapsed)
+    /// so the mirror area keeps the same geometry and the image never jumps.</summary>
+    private void ApplyMode(OverlayMode m)
     {
-        _interactive = false;
+        _mode = m;
+        var ghost = m == OverlayMode.Ghost;
+        var showUi = m == OverlayMode.Control;
         _cropMode = false;
         _cropDragging = false;
-        ApplyClickThrough(true);
-        Toolbar.Visibility = Visibility.Collapsed;
-        BottomBar.Visibility = Visibility.Collapsed;
-        Chrome.BorderThickness = new Thickness(0);
-        var fg = _lastForeground;
-        _lastForeground = IntPtr.Zero;
-        if (fg != IntPtr.Zero) SetForegroundWindow(fg);
+        ApplyClickThrough(ghost);
+        Toolbar.Visibility = showUi ? Visibility.Visible : Visibility.Hidden;
+        BottomBar.Visibility = showUi ? Visibility.Visible : Visibility.Hidden;
+        Chrome.BorderThickness = new Thickness(0);   // no chrome frame in any mode
+        if (ghost)
+        {
+            var fg = _lastForeground;
+            _lastForeground = IntPtr.Zero;
+            if (fg != IntPtr.Zero) SetForegroundWindow(fg);
+        }
+        else
+        {
+            _lastForeground = GetForegroundWindow();
+            Activate();
+            if (_thumb != IntPtr.Zero) Keyboard.Focus(MirrorArea);
+            UpdateStatus();
+        }
         UpdateTrayMenu();
         UpdateVideoBounds();
     }
 
-    private void SetInteractive()
-    {
-        _lastForeground = GetForegroundWindow();
-        _interactive = true;
-        ApplyClickThrough(false);
-        Toolbar.Visibility = Visibility.Visible;
-        BottomBar.Visibility = Visibility.Visible;
-        Chrome.BorderThickness = new Thickness(1.5);
-        Activate();
-        if (_thumb != IntPtr.Zero) Keyboard.Focus(MirrorArea);
-        UpdateStatus();
-        UpdateTrayMenu();
-        UpdateVideoBounds();
-    }
+    /// <summary>Main hotkey: Control ⇄ Ghost (from Hidden it returns the UI).
+    /// Cinema hotkey toggles between the two UI-less modes: Ghost ⇄ Hidden.</summary>
+    private void ToggleGhost() =>
+        ApplyMode(_mode == OverlayMode.Control ? OverlayMode.Ghost : OverlayMode.Control);
+
+    private void ToggleHidden() =>
+        ApplyMode(_mode == OverlayMode.Hidden ? OverlayMode.Ghost : OverlayMode.Hidden);
 
     private void ApplyClickThrough(bool ghost)
     {
@@ -140,7 +156,7 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_NCHITTEST && _interactive)
+        if (msg == WM_NCHITTEST && _mode != OverlayMode.Ghost)
         {
             var p = new POINT { X = LoWord(lParam), Y = HiWord(lParam) };
             ScreenToClient(_hwnd, ref p);
@@ -175,8 +191,9 @@ public partial class MainWindow : Window
         {
             Show();
             _video.SetVisible(_thumb != IntPtr.Zero);
+            _video.SetTopmost();   // restore z-order — it can sink below the main window on re-show
             UpdateVideoBounds();
-            if (_interactive) Activate();
+            if (_mode != OverlayMode.Ghost) Activate();
         }
         UpdateTrayMenu();
     }
@@ -188,6 +205,7 @@ public partial class MainWindow : Window
         _hotkeys.SetCombo(HotkeyShowHide, _settings.HideModifiers, _settings.HideKey);
         _hotkeys.SetCombo(HotkeyToggle, _settings.HotkeyModifiers, _settings.HotkeyKey);
         _hotkeys.SetCombo(HotkeyToggleBackup, MOD_CONTROL | MOD_ALT, (uint)'M');
+        _hotkeys.SetCombo(HotkeyCinema, _settings.CinemaModifiers, _settings.CinemaKey);
     }
 
     private void OnHotkeyCombo(int id)
@@ -200,13 +218,17 @@ public partial class MainWindow : Window
                 break;
             case HotkeyToggle:
             case HotkeyToggleBackup:
-                if (_interactive) SetGhost(); else SetInteractive();
+                ToggleGhost();
+                break;
+            case HotkeyCinema:
+                ToggleHidden();
                 break;
         }
     }
 
     internal string ToggleHotkeyName() => HotkeyName(_settings.HotkeyModifiers, _settings.HotkeyKey);
     internal string HideHotkeyName() => HotkeyName(_settings.HideModifiers, _settings.HideKey);
+    internal string CinemaHotkeyName() => HotkeyName(_settings.CinemaModifiers, _settings.CinemaKey);
 
     private static string HotkeyName(uint modifiers, uint vk)
     {
@@ -264,6 +286,15 @@ public partial class MainWindow : Window
                 UpdateVideoBounds();
             }
         }
+        if (_sourceHwnd != IntPtr.Zero)
+        {
+            var iconic = IsIconic(_sourceHwnd);
+            if (iconic != _sourceIconic)
+            {
+                _sourceIconic = iconic;   // minimized sources stop drawing — the mirror freezes
+                UpdateStatus();           // on its last frame until restored
+            }
+        }
     }
 
     /// <summary>Sizes the raw video window to the image itself — aspect-fit of
@@ -298,11 +329,17 @@ public partial class MainWindow : Window
     {
         var menu = new ContextMenuStrip();
         _menuShowHide = new ToolStripMenuItem(Loc.TrayHide, null, (_, _) => ToggleVisibility());
-        var menuControl = new ToolStripMenuItem(Loc.TrayControl, null,
-            (_, _) => { if (_interactive) SetGhost(); else SetInteractive(); });
-        var menuSettings = new ToolStripMenuItem(Loc.Settings, null, (_, _) => OpenSettings());
-        var menuExit = new ToolStripMenuItem(Loc.TrayExit, null, (_, _) => Close());
-        menu.Items.AddRange(new ToolStripItem[] { _menuShowHide, menuControl, menuSettings, new ToolStripSeparator(), menuExit });
+        _menuModeControl = new ToolStripMenuItem(Loc.ModeControl, null, (_, _) => ApplyMode(OverlayMode.Control));
+        _menuModeHidden = new ToolStripMenuItem(Loc.ModeHidden, null, (_, _) => ApplyMode(OverlayMode.Hidden));
+        _menuModeGhost = new ToolStripMenuItem(Loc.ModeGhost, null, (_, _) => ApplyMode(OverlayMode.Ghost));
+        _menuSettings = new ToolStripMenuItem(Loc.Settings, null, (_, _) => OpenSettings());
+        _menuExit = new ToolStripMenuItem(Loc.TrayExit, null, (_, _) => Close());
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            _menuShowHide, new ToolStripSeparator(),
+            _menuModeControl, _menuModeHidden, _menuModeGhost,
+            new ToolStripSeparator(), _menuSettings, _menuExit,
+        });
 
         Icon icon;
         using (var s = Application.GetResourceStream(new Uri("pack://application:,,,/icon.ico")).Stream)
@@ -323,6 +360,12 @@ public partial class MainWindow : Window
     {
         if (_menuShowHide is null) return;
         _menuShowHide.Text = IsVisible ? Loc.TrayHide : Loc.TrayShow;
+        if (_menuModeControl is not null)
+        {
+            _menuModeControl.Checked = _mode == OverlayMode.Control;
+            _menuModeHidden!.Checked = _mode == OverlayMode.Hidden;
+            _menuModeGhost!.Checked = _mode == OverlayMode.Ghost;
+        }
     }
 
     // ---------- mirror engine ----------
@@ -356,7 +399,7 @@ public partial class MainWindow : Window
         _video.SetAlpha(_settings.Opacity);
         _video.SetVisible(true);
         UpdateThumbProps();
-        if (_interactive) Keyboard.Focus(MirrorArea);
+        if (_mode != OverlayMode.Ghost) Keyboard.Focus(MirrorArea);
         UpdateStatus();
         WarnIfBrowser(info);
     }
@@ -477,8 +520,9 @@ public partial class MainWindow : Window
         GetClientRect(_video.Hwnd, out var host);
         if (host.Width <= 0 || host.Height <= 0 || _crop.Width <= 0 || _crop.Height <= 0) return;
 
-        // the video window is already sized to the image — fill it entirely
-        _destRect = new RECT { Left = 0, Top = 0, Right = host.Width, Bottom = host.Height };
+        // the video window is already sized to the image — fill it entirely;
+        // bleed 1 px past the edges so no unpainted black frame can appear
+        _destRect = new RECT { Left = -1, Top = -1, Right = host.Width + 1, Bottom = host.Height + 1 };
 
         var props = new DWM_THUMBNAIL_PROPERTIES
         {
@@ -498,7 +542,7 @@ public partial class MainWindow : Window
 
     private void OnVideoMessage(VideoWindow.ChildMessage m)
     {
-        if (!_interactive) return;
+        if (_mode == OverlayMode.Ghost) return;
         if (_cropMode)
         {
             HandleCropMessage(m);
@@ -539,7 +583,7 @@ public partial class MainWindow : Window
 
     private void OnKeyForward(object sender, KeyEventArgs e)
     {
-        if (!_interactive) return;
+        if (_mode == OverlayMode.Ghost) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (_cropMode)
         {
@@ -752,38 +796,46 @@ public partial class MainWindow : Window
         BtnPick.Content = _compact ? "⧉" : Loc.PickWindow;
         BtnCrop.Content = _compact ? "✂" : Loc.Crop;
         BtnFit.Content = _compact ? "⛶" : Loc.Fit;
+        BtnHidden.Content = _compact ? "▭" : Loc.ModeHidden;
         BtnSettings.Content = _compact ? "⚙" : Loc.Settings;
         BtnPick.ToolTip = Loc.PickWindow;
         BtnCrop.ToolTip = Loc.Crop;
         BtnFit.ToolTip = Loc.Fit;
+        BtnHidden.ToolTip = Loc.ModeHidden;
         BtnSettings.ToolTip = Loc.Settings;
     }
 
     internal void ApplyLanguage()
     {
         ApplyButtonText();
-        EmptyHint.Text = Loc.EmptyHint(ToggleHotkeyName(), HideHotkeyName());
+        EmptyHint.Text = Loc.EmptyHint(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName());
         UpdateStatus();
         UpdateTrayMenu();
-        if (_tray?.ContextMenuStrip is { } menu)
+        if (_menuModeControl is not null)
         {
-            menu.Items[1].Text = Loc.TrayControl;
-            menu.Items[2].Text = Loc.Settings;
-            menu.Items[4].Text = Loc.TrayExit;
+            _menuModeControl.Text = Loc.ModeControl;
+            _menuModeHidden!.Text = Loc.ModeHidden;
+            _menuModeGhost!.Text = Loc.ModeGhost;
+            _menuSettings!.Text = Loc.Settings;
+            _menuExit!.Text = Loc.TrayExit;
         }
     }
 
     private void UpdateStatus()
     {
-        if (!_interactive) return;
+        if (_mode == OverlayMode.Ghost) return;
         StatusText.Text = _thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero
-            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName())
-            : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName());
+            ? (_sourceIconic
+                ? Loc.SourceMinimized(_settings.LastSourceTitle)
+                : Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName()))
+            : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName());
     }
 
     private void OnDragHandle(object s, MouseButtonEventArgs e) => DragMove();
 
     private void OnHide(object s, RoutedEventArgs e) => ToggleVisibility();
+
+    private void OnHiddenMode(object s, RoutedEventArgs e) => ToggleHidden();
 
     private void OnClose(object s, RoutedEventArgs e) => Close();
 

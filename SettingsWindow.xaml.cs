@@ -41,6 +41,7 @@ public partial class SettingsWindow : Window
         LblOpacity.Text = Loc.OpacityLabel;
         LblHotkey.Text = Loc.HotkeyLabel;
         LblHideHotkey.Text = Loc.HideHotkeyLabel;
+        LblHideUiHotkey.Text = Loc.HideUiHotkeyLabel;
         HotkeyHintText.Text = Loc.HotkeyHint;
         AutostartBox.Content = Loc.AutostartLabel;
         BtnClose.Content = Loc.Close;
@@ -68,10 +69,11 @@ public partial class SettingsWindow : Window
     private void UpdateOpacityDisplay() =>
         OpacityVal.Text = $"{(int)(OpacitySlider.Value * 100)}%";
 
-    private void OnHotkeyKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, isToggle: true);
-    private void OnHideKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, isToggle: false);
+    private void OnHotkeyKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 0);
+    private void OnHideKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 1);
+    private void OnHideUiKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 2);
 
-    private void CaptureKey(KeyEventArgs e, bool isToggle)
+    private void CaptureKey(KeyEventArgs e, int which)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
@@ -88,8 +90,9 @@ public partial class SettingsWindow : Window
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Windows)) mods |= 0x0008; // MOD_WIN
         var vk = (uint)KeyInterop.VirtualKeyFromKey(key);
 
-        if (isToggle) { _settings.HotkeyKey = vk; _settings.HotkeyModifiers = mods; }
-        else { _settings.HideKey = vk; _settings.HideModifiers = mods; }
+        if (which == 0) { _settings.HotkeyKey = vk; _settings.HotkeyModifiers = mods; }
+        else if (which == 1) { _settings.HideKey = vk; _settings.HideModifiers = mods; }
+        else { _settings.CinemaKey = vk; _settings.CinemaModifiers = mods; }
 
         _owner.ApplySettings();
         UpdateHotkeyDisplays();
@@ -107,6 +110,7 @@ public partial class SettingsWindow : Window
     {
         HotkeyBox.Text = _owner.ToggleHotkeyName();
         HideBox.Text = _owner.HideHotkeyName();
+        HideUiBox.Text = _owner.CinemaHotkeyName();
     }
 
     private void OnAutostartChanged(object sender, RoutedEventArgs e)

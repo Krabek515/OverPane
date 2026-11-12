@@ -40,6 +40,10 @@
         <TextBox x:Name="HotkeyBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
                  BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHotkeyKeyDown"
                  GotFocus="OnHotkeyFocus" LostFocus="OnHotkeyUnfocus"/>
+        <TextBlock x:Name="LblHideUiHotkey" Margin="0,12,0,4"/>
+        <TextBox x:Name="HideUiBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
+                 BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHideUiKeyDown"
+                 GotFocus="OnHotkeyFocus" LostFocus="OnHotkeyUnfocus"/>
         <TextBlock x:Name="LblHideHotkey" Margin="0,12,0,4"/>
         <TextBox x:Name="HideBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
                  BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHideKeyDown"

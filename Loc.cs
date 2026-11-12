@@ -23,17 +23,17 @@ public static class Loc
     public static string Fit => Ru ? "Всё окно" : "Full window";
     public static string Settings => Ru ? "Настройки" : "Settings";
 
-    public static string EmptyHint(string toggle, string hide) => Ru
-        ? $"OverPane\n{toggle} — режим управления   ·   {hide} — скрыть"
-        : $"OverPane\n{toggle} — control mode   ·   {hide} — hide";
+    public static string EmptyHint(string toggle, string hide, string hidden) => Ru
+        ? $"OverPane\n{toggle} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть"
+        : $"OverPane\n{toggle} — ghost   ·   {hidden} — no UI   ·   {hide} — hide";
 
-    public static string StatusControl(string toggle, string hide) => Ru
-        ? $"{toggle} — обратно в призрак   ·   {hide} — скрыть"
-        : $"{toggle} — back to ghost   ·   {hide} — hide";
+    public static string StatusControl(string toggle, string hide, string hidden) => Ru
+        ? $"{toggle} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть"
+        : $"{toggle} — ghost   ·   {hidden} — no UI   ·   {hide} — hide";
 
-    public static string StatusMirroring(string title, string hotkey, string hide) => Ru
-        ? $"Зеркало: {title}   ·   {hotkey} — призрак   ·   {hide} — скрыть"
-        : $"Mirroring: {title}   ·   {hotkey} — ghost   ·   {hide} — hide";
+    public static string StatusMirroring(string title, string hotkey, string hide, string hidden) => Ru
+        ? $"Зеркало: {title}   ·   {hotkey} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть"
+        : $"Mirroring: {title}   ·   {hotkey} — ghost   ·   {hidden} — no UI   ·   {hide} — hide";
 
     public static string PickFirst => Ru
         ? "Сначала выбери окно — кнопка «Выбрать окно»."
@@ -74,6 +74,7 @@ public static class Loc
     public static string AutostartLabel => Ru ? "Запускать с Windows" : "Launch with Windows";
     public static string HotkeyLabel => Ru ? "Клавиша режима управления" : "Control mode hotkey";
     public static string HideHotkeyLabel => Ru ? "Клавиша скрыть/показать" : "Show/hide hotkey";
+    public static string HideUiHotkeyLabel => Ru ? "Клавиша «без панели»" : "No-UI mode hotkey";
     public static string HotkeyHint => Ru ? "кликни и нажми комбинацию" : "click and press a key combo";
     public static string Close => Ru ? "Закрыть" : "Close";
 
@@ -81,6 +82,13 @@ public static class Loc
     public static string TrayShow => Ru ? "Показать" : "Show";
     public static string TrayHide => Ru ? "Скрыть" : "Hide";
     public static string TrayControl => Ru ? "Режим управления" : "Control mode";
+    public static string ModeControl => Ru ? "Управление" : "Control";
+    public static string ModeHidden => Ru ? "Без панели" : "No UI";
+    public static string ModeGhost => Ru ? "Призрак" : "Ghost";
+
+    public static string SourceMinimized(string title) => Ru
+        ? $"Зеркало: {title}   ·   источник свёрнут — кадр заморожен"
+        : $"Mirroring: {title}   ·   source minimized — frame frozen";
     public static string TrayExit => Ru ? "Выход" : "Exit";
 
     // picker

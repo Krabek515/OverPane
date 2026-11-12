@@ -35,6 +35,7 @@
                         <Button x:Name="BtnPick" Click="OnPickWindow"/>
                         <Button x:Name="BtnCrop" Click="OnBeginCrop"/>
                         <Button x:Name="BtnFit" Click="OnResetCrop"/>
+                        <Button x:Name="BtnHidden" Click="OnHiddenMode"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="BtnSettings" Click="OnSettings"/>
@@ -48,7 +49,8 @@
                 <TextBlock x:Name="EmptyHint" Foreground="#777" FontSize="13" TextWrapping="Wrap"
                            TextAlignment="Center" VerticalAlignment="Center" Margin="20"/>
                 <Border x:Name="MirrorArea" Background="Transparent" Visibility="Collapsed"
-                        Focusable="True" Margin="6" SizeChanged="OnMirrorSizeChanged"/>
+                        Focusable="True" FocusVisualStyle="{x:Null}" Margin="6"
+                        SizeChanged="OnMirrorSizeChanged"/>
             </Grid>
 
             <Border x:Name="BottomBar" Grid.Row="2" Visibility="Collapsed" Height="20" Background="#F01B1B1B"

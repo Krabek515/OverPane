@@ -16,6 +16,8 @@ public sealed class AppSettings
     public uint HotkeyModifiers { get; set; } = 0;   // MOD_* bits
     public uint HideKey { get; set; } = 0x4F;        // 'O'
     public uint HideModifiers { get; set; } = 0x3;   // Ctrl+Alt
+    public uint CinemaKey { get; set; } = 0x63;      // VK_NUMPAD3
+    public uint CinemaModifiers { get; set; } = 0;
     public bool Autostart { get; set; }
 
     public static string DataDir =>
