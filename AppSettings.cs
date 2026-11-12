@@ -10,9 +10,13 @@ public sealed class AppSettings
     public double Width { get; set; } = 560;
     public double Height { get; set; } = 360;
     public double Opacity { get; set; } = 0.95;
-    public string BrowserUrl { get; set; } = "https://www.youtube.com";
-    public string LastTab { get; set; } = "mirror";
     public string LastSourceTitle { get; set; } = "";
+    public string Language { get; set; } = "";
+    public uint HotkeyKey { get; set; } = 0x91;      // VK_SCROLL
+    public uint HotkeyModifiers { get; set; } = 0;   // MOD_* bits
+    public uint HideKey { get; set; } = 0x4F;        // 'O'
+    public uint HideModifiers { get; set; } = 0x3;   // Ctrl+Alt
+    public bool Autostart { get; set; }
 
     public static string DataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OverPane");

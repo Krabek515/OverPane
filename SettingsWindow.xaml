@@ -1,0 +1,52 @@
+<Window x:Class="OverPane.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:OverPane"
+        Width="400" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Topmost="True" ShowInTaskbar="False"
+        Background="#181818" Title="{x:Static local:Loc.Settings}">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#EEE"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#2E2E2E"/>
+            <Setter Property="Foreground" Value="#EEE"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="14,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
+    <StackPanel Margin="16">
+        <TextBlock x:Name="LblLanguage"/>
+        <ComboBox x:Name="LangBox" Margin="0,4,0,0" Background="#2A2A2A" Foreground="#EEE"
+                  SelectionChanged="OnLanguageChanged">
+            <ComboBoxItem Tag="" Background="#2A2A2A" Foreground="#EEE"/>
+            <ComboBoxItem Tag="ru" Content="Русский" Background="#2A2A2A" Foreground="#EEE"/>
+            <ComboBoxItem Tag="en" Content="English" Background="#2A2A2A" Foreground="#EEE"/>
+        </ComboBox>
+
+        <TextBlock x:Name="LblOpacity" Margin="0,16,0,4"/>
+        <DockPanel>
+            <TextBlock x:Name="OpacityVal" DockPanel.Dock="Right" Width="42" TextAlignment="Right"/>
+            <Slider x:Name="OpacitySlider" Minimum="0.25" Maximum="1" VerticalAlignment="Center"
+                    IsMoveToPointEnabled="True" SmallChange="0.01" LargeChange="0.05"
+                    ValueChanged="OnOpacityChanged"/>
+        </DockPanel>
+
+        <TextBlock x:Name="LblHotkey" Margin="0,16,0,4"/>
+        <TextBox x:Name="HotkeyBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
+                 BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHotkeyKeyDown"
+                 GotFocus="OnHotkeyFocus" LostFocus="OnHotkeyUnfocus"/>
+        <TextBlock x:Name="LblHideHotkey" Margin="0,12,0,4"/>
+        <TextBox x:Name="HideBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
+                 BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHideKeyDown"
+                 GotFocus="OnHotkeyFocus" LostFocus="OnHotkeyUnfocus"/>
+        <TextBlock x:Name="HotkeyHintText" Foreground="#777" FontSize="11" Margin="0,6,0,0"/>
+
+        <CheckBox x:Name="AutostartBox" Foreground="#EEE" Margin="0,16,0,0"
+                  Checked="OnAutostartChanged" Unchecked="OnAutostartChanged"/>
+
+        <Button x:Name="BtnClose" HorizontalAlignment="Right" Margin="0,18,0,0" Click="OnClose"/>
+    </StackPanel>
+</Window>

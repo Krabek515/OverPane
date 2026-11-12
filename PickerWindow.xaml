@@ -27,6 +27,19 @@
             <Button Content="{x:Static local:Loc.PickByClick}" Click="OnPickByClick"/>
             <Button Content="{x:Static local:Loc.CancelText}" IsCancel="True"/>
         </StackPanel>
-        <ListBox x:Name="WindowList" MouseDoubleClick="OnAccept"/>
+        <ListBox x:Name="WindowList" MouseDoubleClick="OnAccept">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Margin="0,3">
+                        <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,10,0"/>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" Foreground="#EEE"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Process}" Foreground="#888" FontSize="11"/>
+                        </StackPanel>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
     </DockPanel>
 </Window>

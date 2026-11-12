@@ -1,34 +1,34 @@
-using System.IO;
+using System.Drawing;
 using System.Windows;
+using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Threading;
-using Microsoft.Web.WebView2.Core;
 using static OverPane.NativeMethods;
+using Application = System.Windows.Application;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 
 namespace OverPane;
 
 public partial class MainWindow : Window
 {
     private const int HotkeyShowHide = 1;
-    private const int HotkeyModeScrollLock = 2;
-    private const int HotkeyModeAlt = 3;
-    private const int ResizeBorder = 8;
-
-    private enum Tab { Mirror, Web, Media }
+    private const int HotkeyToggle = 2;
+    private const int HotkeyToggleBackup = 3;   // Ctrl+Alt+M, always active
+    private const int ResizeBorder = 12;
 
     private readonly AppSettings _settings = AppSettings.Load();
-    private readonly MediaService _media = new();
-    private readonly DispatcherTimer _mediaTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private NotifyIcon? _tray;
+    private ToolStripMenuItem? _menuShowHide;
 
     private IntPtr _hwnd;
+    private readonly VideoWindow _video = new();
     private IntPtr _thumb;
     private IntPtr _sourceHwnd;
     private IntPtr _lastForeground;
     private bool _interactive;
     private bool _cropMode;
     private bool _cropDragging;
-    private Tab _tab = Tab.Mirror;
 
     private RECT _sourceSize;
     private RECT _crop;
@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     private RECT _cropBeforeMode;
     private RECT _cropAtDragStart;
     private RECT _destRectAtDragStart;
-    private POINT _cropAnchor;
+    private System.Windows.Point _cropAnchor;
 
     public MainWindow()
     {
@@ -52,46 +52,29 @@ public partial class MainWindow : Window
         Top = _settings.Top;
         Width = _settings.Width;
         Height = _settings.Height;
-        Opacity = _settings.Opacity;
-        OpacitySlider.Value = _settings.Opacity;
 
-        MirrorHost.MessageReceived += OnThumbMessage;
-        _mediaTimer.Tick += async (_, _) => await RefreshNowPlaying();
-        _mediaTimer.Start();
+        Loc.SetLanguage(_settings.Language);
 
-        SetGhost();
-        RegisterHotKey(_hwnd, HotkeyShowHide, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)'O');
-        RegisterHotKey(_hwnd, HotkeyModeScrollLock, 0, VK_SCROLL);
-        RegisterHotKey(_hwnd, HotkeyModeAlt, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)'M');
+        _video.Create(_hwnd);
+        _video.MessageReceived += OnVideoMessage;
+        LocationChanged += (_, _) => UpdateVideoBounds();
+        SizeChanged += (_, _) => UpdateVideoBounds();
+        PreviewKeyDown += OnKeyForward;
+        PreviewKeyUp += OnKeyForward;
 
-        Loaded += OnLoaded;
-    }
+        SetInteractive();
+        RebindHotkeys();
+        RegisterHotKey(_hwnd, HotkeyToggleBackup, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)'M');
+        InitTray();
+        ApplyLanguage();
+        SetOverlayOpacity(_settings.Opacity);
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        try
+        Loaded += (_, _) =>
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppSettings.DataDir, "WebView2"));
-            await Browser.EnsureCoreWebView2Async(env);
-            Browser.Source = new Uri(_settings.BrowserUrl);
-            Browser.NavigationCompleted += (_, _) =>
-            {
-                _settings.BrowserUrl = Browser.Source?.ToString() ?? _settings.BrowserUrl;
-                if (!_interactive) ApplyDescendantTransparency(true);
-            };
-        }
-        catch
-        {
-            StatusText.Text = Loc.WebViewUnavailable;
-        }
-
-        await _media.InitializeAsync();
-
-        if (_settings.LastTab == "web") ShowTab(Tab.Web);
-        else if (_settings.LastTab == "media") ShowTab(Tab.Media);
-        else ShowTab(Tab.Mirror);
-
-        TryReattachSource();
+            SetOverlayOpacity(_settings.Opacity);
+            UpdateVideoBounds();
+            TryReattachSource();
+        };
     }
 
     // ---------- mode switching ----------
@@ -103,11 +86,13 @@ public partial class MainWindow : Window
         _cropDragging = false;
         ApplyClickThrough(true);
         Toolbar.Visibility = Visibility.Collapsed;
-        WebBar.Visibility = Visibility.Collapsed;
+        BottomBar.Visibility = Visibility.Collapsed;
         Chrome.BorderThickness = new Thickness(0);
         var fg = _lastForeground;
         _lastForeground = IntPtr.Zero;
         if (fg != IntPtr.Zero) SetForegroundWindow(fg);
+        UpdateTrayMenu();
+        UpdateVideoBounds();
     }
 
     private void SetInteractive()
@@ -116,27 +101,19 @@ public partial class MainWindow : Window
         _interactive = true;
         ApplyClickThrough(false);
         Toolbar.Visibility = Visibility.Visible;
-        WebBar.Visibility = _tab == Tab.Web ? Visibility.Visible : Visibility.Collapsed;
+        BottomBar.Visibility = Visibility.Visible;
         Chrome.BorderThickness = new Thickness(1.5);
         Activate();
-        if (_tab == Tab.Mirror && _thumb != IntPtr.Zero)
-            SetFocus(MirrorHost.ChildHwnd);
+        if (_thumb != IntPtr.Zero) Keyboard.Focus(MirrorArea);
         UpdateStatus();
+        UpdateTrayMenu();
+        UpdateVideoBounds();
     }
 
     private void ApplyClickThrough(bool ghost)
     {
         SetExStyleFlags(_hwnd, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, ghost);
-        ApplyDescendantTransparency(ghost);
-    }
-
-    private void ApplyDescendantTransparency(bool ghost)
-    {
-        EnumChildWindows(_hwnd, (child, _) =>
-        {
-            SetExStyleFlags(child, WS_EX_TRANSPARENT, ghost);
-            return true;
-        }, IntPtr.Zero);
+        if (_video.Hwnd != IntPtr.Zero) _video.SetClickThrough(ghost);
     }
 
     private static void SetExStyleFlags(IntPtr hwnd, long flags, bool set)
@@ -158,10 +135,10 @@ public partial class MainWindow : Window
             switch (wParam.ToInt32())
             {
                 case HotkeyShowHide:
-                    if (IsVisible) Hide(); else { Show(); if (_interactive) Activate(); }
+                    ToggleVisibility();
                     break;
-                case HotkeyModeScrollLock:
-                case HotkeyModeAlt:
+                case HotkeyToggle:
+                case HotkeyToggleBackup:
                     if (_interactive) SetGhost(); else SetInteractive();
                     break;
             }
@@ -194,6 +171,107 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
+    public void ToggleVisibility()
+    {
+        if (IsVisible) { Hide(); _video.SetVisible(false); }
+        else
+        {
+            Show();
+            _video.SetVisible(_thumb != IntPtr.Zero);
+            UpdateVideoBounds();
+            if (_interactive) Activate();
+        }
+        UpdateTrayMenu();
+    }
+
+    // ---------- hotkeys (configurable) ----------
+
+    internal void RebindHotkeys()
+    {
+        UnregisterHotKey(_hwnd, HotkeyShowHide);
+        UnregisterHotKey(_hwnd, HotkeyToggle);
+        RegisterHotKey(_hwnd, HotkeyShowHide,
+            _settings.HideModifiers | MOD_NOREPEAT, _settings.HideKey);
+        RegisterHotKey(_hwnd, HotkeyToggle,
+            _settings.HotkeyModifiers | MOD_NOREPEAT, _settings.HotkeyKey);
+    }
+
+    internal string ToggleHotkeyName() => HotkeyName(_settings.HotkeyModifiers, _settings.HotkeyKey);
+    internal string HideHotkeyName() => HotkeyName(_settings.HideModifiers, _settings.HideKey);
+
+    private static string HotkeyName(uint modifiers, uint vk)
+    {
+        var mods = new List<string>();
+        if ((modifiers & MOD_CONTROL) != 0) mods.Add("Ctrl");
+        if ((modifiers & MOD_ALT) != 0) mods.Add("Alt");
+        if ((modifiers & 0x0004) != 0) mods.Add("Shift");   // MOD_SHIFT
+        if ((modifiers & 0x0008) != 0) mods.Add("Win");     // MOD_WIN
+        var key = KeyInterop.KeyFromVirtualKey((int)vk);
+        mods.Add(key == Key.None ? $"VK 0x{vk:X}" : key.ToString());
+        return string.Join("+", mods);
+    }
+
+    // ---------- opacity ----------
+
+    /// <summary>Window.Opacity fades the WPF chrome; the video window gets real
+    /// see-through alpha via SetLayeredWindowAttributes.</summary>
+    internal void SetOverlayOpacity(double opacity)
+    {
+        _settings.Opacity = opacity;
+        Opacity = opacity;
+        if (_video.Hwnd != IntPtr.Zero) _video.SetAlpha(opacity);
+    }
+
+    private void OnGripResize(object sender, MouseButtonEventArgs e) =>
+        SendMessage(_hwnd, WM_NCLBUTTONDOWN, (IntPtr)HTBOTTOMRIGHT, IntPtr.Zero);
+
+    /// <summary>Moves the raw video window so it exactly covers the WPF mirror area.</summary>
+    private void UpdateVideoBounds()
+    {
+        if (_video.Hwnd == IntPtr.Zero || !IsLoaded) return;
+        var src = PresentationSource.FromVisual(this);
+        if (src?.CompositionTarget is null) return;
+        var toDev = src.CompositionTarget.TransformToDevice;
+        var tl = MirrorArea.PointToScreen(new System.Windows.Point(0, 0));
+        _video.SetBounds((int)tl.X, (int)tl.Y,
+            Math.Max(1, (int)(MirrorArea.ActualWidth * toDev.M11)),
+            Math.Max(1, (int)(MirrorArea.ActualHeight * toDev.M22)));
+        UpdateThumbProps();
+    }
+
+    // ---------- tray ----------
+
+    private void InitTray()
+    {
+        var menu = new ContextMenuStrip();
+        _menuShowHide = new ToolStripMenuItem(Loc.TrayHide, null, (_, _) => ToggleVisibility());
+        var menuControl = new ToolStripMenuItem(Loc.TrayControl, null,
+            (_, _) => { if (_interactive) SetGhost(); else SetInteractive(); });
+        var menuSettings = new ToolStripMenuItem(Loc.Settings, null, (_, _) => OpenSettings());
+        var menuExit = new ToolStripMenuItem(Loc.TrayExit, null, (_, _) => Close());
+        menu.Items.AddRange(new ToolStripItem[] { _menuShowHide, menuControl, menuSettings, new ToolStripSeparator(), menuExit });
+
+        Icon icon;
+        using (var s = Application.GetResourceStream(new Uri("pack://application:,,,/icon.ico")).Stream)
+            icon = new Icon(s);
+
+        _tray = new NotifyIcon
+        {
+            Icon = icon,
+            Text = "OverPane",
+            Visible = true,
+            ContextMenuStrip = menu,
+        };
+        _tray.DoubleClick += (_, _) => ToggleVisibility();
+        UpdateTrayMenu();
+    }
+
+    private void UpdateTrayMenu()
+    {
+        if (_menuShowHide is null) return;
+        _menuShowHide.Text = IsVisible ? Loc.TrayHide : Loc.TrayShow;
+    }
+
     // ---------- mirror engine ----------
 
     private void SetMirrorSource(WindowInfo info)
@@ -208,7 +286,7 @@ public partial class MainWindow : Window
         }
         _sourceHwnd = info.Hwnd;
 
-        if (DwmRegisterThumbnail(MirrorHost.ChildHwnd, _sourceHwnd, out _thumb) != 0)
+        if (DwmRegisterThumbnail(_video.Hwnd, _sourceHwnd, out _thumb) != 0)
         {
             _sourceHwnd = IntPtr.Zero;
             StatusText.Text = Loc.CannotMirror;
@@ -218,9 +296,14 @@ public partial class MainWindow : Window
         GetClientRect(_sourceHwnd, out _sourceSize);
         _crop = _sourceSize;
         _settings.LastSourceTitle = info.Title;
-        MirrorHost.Visibility = Visibility.Visible;
+        Chrome.Background = System.Windows.Media.Brushes.Transparent;
+        MirrorArea.Visibility = Visibility.Visible;
         EmptyHint.Visibility = Visibility.Collapsed;
+        UpdateVideoBounds();
+        _video.SetAlpha(_settings.Opacity);
+        _video.SetVisible(true);
         UpdateThumbProps();
+        if (_interactive) Keyboard.Focus(MirrorArea);
         UpdateStatus();
     }
 
@@ -234,48 +317,38 @@ public partial class MainWindow : Window
 
     private void UpdateThumbProps()
     {
-        if (_thumb == IntPtr.Zero) return;
-        GetClientRect(MirrorHost.ChildHwnd, out var host);
+        if (_thumb == IntPtr.Zero || _video.Hwnd == IntPtr.Zero) return;
+        GetClientRect(_video.Hwnd, out var host);
         if (host.Width <= 0 || host.Height <= 0 || _crop.Width <= 0 || _crop.Height <= 0) return;
 
-        var scale = Math.Min(host.Width / (double)_crop.Width, host.Height / (double)_crop.Height);
-        var dw = Math.Max(1, (int)(_crop.Width * scale));
-        var dh = Math.Max(1, (int)(_crop.Height * scale));
-        _destRect = new RECT
+        var fit = Math.Min(host.Width / (double)_crop.Width, host.Height / (double)_crop.Height);
+        var dw = Math.Max(1, (int)(_crop.Width * fit));
+        var dh = Math.Max(1, (int)(_crop.Height * fit));
+        _destRect = new RECT   // video window client coords — same space as its mouse messages
         {
             Left = (host.Width - dw) / 2,
             Top = (host.Height - dh) / 2,
-            Right = (host.Width - dw) / 2 + dw,
-            Bottom = (host.Height - dh) / 2 + dh,
         };
+        _destRect.Right = _destRect.Left + dw;
+        _destRect.Bottom = _destRect.Top + dh;
 
         var props = new DWM_THUMBNAIL_PROPERTIES
         {
-            dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY |
-                      DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+            dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE |
+                      DWM_TNP_SOURCECLIENTAREAONLY,
             rcDestination = _destRect,
             rcSource = _crop,
-            opacity = 255,
             fVisible = true,
             fSourceClientAreaOnly = true,
         };
         DwmUpdateThumbnailProperties(_thumb, ref props);
     }
 
-    private void OnMirrorSizeChanged(object sender, SizeChangedEventArgs e) => UpdateThumbProps();
-
-    private void TryReattachThumbnail()
-    {
-        if (_thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero && !IsWindow(_sourceHwnd))
-        {
-            _sourceHwnd = IntPtr.Zero;
-            UpdateStatus();
-        }
-    }
+    private void OnMirrorSizeChanged(object sender, SizeChangedEventArgs e) => UpdateVideoBounds();
 
     // ---------- input forwarding + crop ----------
 
-    private void OnThumbMessage(ThumbnailHost.ChildMessage m)
+    private void OnVideoMessage(VideoWindow.ChildMessage m)
     {
         if (!_interactive) return;
         if (_cropMode)
@@ -285,6 +358,9 @@ public partial class MainWindow : Window
         }
         if (_thumb == IntPtr.Zero || _sourceHwnd == IntPtr.Zero) return;
 
+        if (m.Msg == WM_LBUTTONDOWN)
+            Dispatcher.BeginInvoke(() => Keyboard.Focus(MirrorArea));
+
         switch ((int)m.Msg)
         {
             case WM_LBUTTONDOWN:
@@ -293,41 +369,45 @@ public partial class MainWindow : Window
             case WM_RBUTTONUP:
             case WM_MBUTTONDOWN:
             case WM_MBUTTONUP:
-                ForwardButton((uint)m.Msg, m.LParam);
+                var (sx, sy) = LocalToSource(LoWord(m.LParam), HiWord(m.LParam));
+                PostMessage(_sourceHwnd, m.Msg, (IntPtr)ModifierFlags(m.Msg), MakeLParam(sx, sy));
                 break;
             case WM_MOUSEMOVE:
             {
-                var (sx, sy) = ChildToSource(LoWord(m.LParam), HiWord(m.LParam));
-                PostMessage(_sourceHwnd, WM_MOUSEMOVE, (IntPtr)ModifierFlags(0), MakeLParam(sx, sy));
+                var (mx, my) = LocalToSource(LoWord(m.LParam), HiWord(m.LParam));
+                PostMessage(_sourceHwnd, WM_MOUSEMOVE, (IntPtr)ModifierFlags(0), MakeLParam(mx, my));
                 break;
             }
             case WM_MOUSEWHEEL:
-                ForwardWheel(m.WParam, m.LParam);
+            {
+                var (wx, wy) = LocalToSource(LoWord(m.LParam), HiWord(m.LParam));
+                var sp = new POINT { X = wx, Y = wy };
+                ClientToScreen(_sourceHwnd, ref sp);
+                PostMessage(_sourceHwnd, WM_MOUSEWHEEL, m.WParam, MakeLParam(sp.X, sp.Y));
                 break;
-            case WM_KEYDOWN:
-            case WM_KEYUP:
-                PostMessage(_sourceHwnd, m.Msg, m.WParam, m.LParam);
-                break;
+            }
         }
     }
 
-    private void ForwardButton(uint msg, IntPtr lParam)
+    private void OnKeyForward(object sender, KeyEventArgs e)
     {
-        var (sx, sy) = ChildToSource(LoWord(lParam), HiWord(lParam));
-        PostMessage(_sourceHwnd, msg, (IntPtr)ModifierFlags(msg), MakeLParam(sx, sy));
+        if (!_interactive) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (_cropMode)
+        {
+            if (e.IsDown && key == Key.Escape) { EndCrop(cancel: true); e.Handled = true; }
+            return;
+        }
+        if (_thumb == IntPtr.Zero || _sourceHwnd == IntPtr.Zero) return;
+        if (!ReferenceEquals(Keyboard.FocusedElement, MirrorArea)) return;
+        var vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+        if (vk == 0) return;
+        var scan = MapVirtualKey(vk, 0) << 16;
+        var lParam = (IntPtr)(1u | scan | (e.IsDown ? 0u : 0xC0000000u));
+        PostMessage(_sourceHwnd, e.IsDown ? (uint)WM_KEYDOWN : (uint)WM_KEYUP, (IntPtr)vk, lParam);
     }
 
-    private void ForwardWheel(IntPtr wParam, IntPtr lParam)
-    {
-        var pt = new POINT { X = LoWord(lParam), Y = HiWord(lParam) };
-        ScreenToClient(MirrorHost.ChildHwnd, ref pt);
-        var (sx, sy) = ChildToSource(pt.X, pt.Y);
-        var sp = new POINT { X = sx, Y = sy };
-        ClientToScreen(_sourceHwnd, ref sp);
-        PostMessage(_sourceHwnd, WM_MOUSEWHEEL, wParam, MakeLParam(sp.X, sp.Y));
-    }
-
-    private (int x, int y) ChildToSource(int cx, int cy)
+    private (int x, int y) LocalToSource(int cx, int cy)
     {
         var nx = _destRect.Width > 0 ? (cx - _destRect.Left) / (double)_destRect.Width : 0;
         var ny = _destRect.Height > 0 ? (cy - _destRect.Top) / (double)_destRect.Height : 0;
@@ -378,19 +458,19 @@ public partial class MainWindow : Window
         UpdateStatus();
     }
 
-    private void HandleCropMessage(ThumbnailHost.ChildMessage m)
+    private void HandleCropMessage(VideoWindow.ChildMessage m)
     {
         switch ((int)m.Msg)
         {
             case WM_LBUTTONDOWN:
                 _cropDragging = true;
-                _cropAnchor = new POINT { X = LoWord(m.LParam), Y = HiWord(m.LParam) };
+                _cropAnchor = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
                 _cropAtDragStart = _crop;
                 _destRectAtDragStart = _destRect;
                 break;
             case WM_MOUSEMOVE when _cropDragging:
             {
-                var cur = new POINT { X = LoWord(m.LParam), Y = HiWord(m.LParam) };
+                var cur = new System.Windows.Point(LoWord(m.LParam), HiWord(m.LParam));
                 var (x1, y1) = FrozenToSource(_cropAnchor);
                 var (x2, y2) = FrozenToSource(cur);
                 var crop = new RECT
@@ -415,9 +495,6 @@ public partial class MainWindow : Window
             case WM_RBUTTONDOWN:
                 EndCrop(cancel: true);
                 break;
-            case WM_KEYDOWN when (int)m.WParam == VK_ESCAPE:
-                EndCrop(cancel: true);
-                break;
         }
     }
 
@@ -430,7 +507,7 @@ public partial class MainWindow : Window
         UpdateStatus();
     }
 
-    private (double x, double y) FrozenToSource(POINT p)
+    private (double x, double y) FrozenToSource(System.Windows.Point p)
     {
         var nx = _destRectAtDragStart.Width > 0
             ? (p.X - _destRectAtDragStart.Left) / (double)_destRectAtDragStart.Width : 0;
@@ -442,101 +519,79 @@ public partial class MainWindow : Window
 
     private static int Clamp(int v, int min, int max) => Math.Min(max, Math.Max(min, v));
 
-    // ---------- tabs / toolbar ----------
+    // ---------- toolbar / settings ----------
 
-    private void ShowTab(Tab tab)
-    {
-        _tab = tab;
-        var hasSource = _thumb != IntPtr.Zero;
-        MirrorHost.Visibility = tab == Tab.Mirror && hasSource ? Visibility.Visible : Visibility.Collapsed;
-        EmptyHint.Visibility = tab == Tab.Mirror && !hasSource ? Visibility.Visible : Visibility.Collapsed;
-        Browser.Visibility = tab == Tab.Web ? Visibility.Visible : Visibility.Collapsed;
-        MediaPanel.Visibility = tab == Tab.Media ? Visibility.Visible : Visibility.Collapsed;
-        WebBar.Visibility = tab == Tab.Web && _interactive ? Visibility.Visible : Visibility.Collapsed;
-        var mirrorControls = tab == Tab.Mirror ? Visibility.Visible : Visibility.Collapsed;
-        BtnPick.Visibility = mirrorControls;
-        BtnCrop.Visibility = mirrorControls;
-        BtnResetCrop.Visibility = mirrorControls;
-        _settings.LastTab = tab switch { Tab.Web => "web", Tab.Media => "media", _ => "mirror" };
-        if (tab == Tab.Media) _ = RefreshNowPlaying();
-        if (_interactive && tab == Tab.Mirror && hasSource) SetFocus(MirrorHost.ChildHwnd);
-        UpdateStatus();
-    }
+    private void OnPickWindow(object s, RoutedEventArgs e) => OpenPicker();
 
-    private void OnShowMirror(object s, RoutedEventArgs e)
-    {
-        ShowTab(Tab.Mirror);
-        if (_thumb == IntPtr.Zero) OnPickWindow(s, e);
-    }
-
-    private void OnShowWeb(object s, RoutedEventArgs e) => ShowTab(Tab.Web);
-
-    private void OnShowMedia(object s, RoutedEventArgs e) => ShowTab(Tab.Media);
-
-    private void OnPickWindow(object s, RoutedEventArgs e)
+    internal void OpenPicker()
     {
         var dlg = new PickerWindow { Owner = this };
         if (dlg.ShowDialog() == true && dlg.Selected is { } info)
             SetMirrorSource(info);
     }
 
+    private void OnSettings(object s, RoutedEventArgs e) => OpenSettings();
+
+    internal void OpenSettings()
+    {
+        var dlg = new SettingsWindow(this, _settings) { Owner = this };
+        dlg.ShowDialog();
+    }
+
+    /// <summary>Re-reads persisted settings after the settings dialog changed them.</summary>
+    internal void ApplySettings()
+    {
+        SetOverlayOpacity(_settings.Opacity);
+        RebindHotkeys();
+        ApplyLanguage();
+    }
+
+    internal void ApplyLanguage()
+    {
+        BtnPick.Content = Loc.PickWindow;
+        BtnCrop.Content = Loc.Crop;
+        BtnFit.Content = Loc.Fit;
+        BtnSettings.Content = Loc.Settings;
+        EmptyHint.Text = Loc.EmptyHint(ToggleHotkeyName(), HideHotkeyName());
+        UpdateStatus();
+        UpdateTrayMenu();
+        if (_tray?.ContextMenuStrip is { } menu)
+        {
+            menu.Items[1].Text = Loc.TrayControl;
+            menu.Items[2].Text = Loc.Settings;
+            menu.Items[4].Text = Loc.TrayExit;
+        }
+    }
+
     private void UpdateStatus()
     {
         if (!_interactive) return;
         StatusText.Text = _thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero
-            ? Loc.StatusMirroring(_settings.LastSourceTitle)
-            : Loc.StatusControl;
+            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName())
+            : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName());
     }
 
     private void OnDragHandle(object s, MouseButtonEventArgs e) => DragMove();
 
-    private void OnOpacityChanged(object s, RoutedPropertyChangedEventArgs<double> e)
-    {
-        Opacity = OpacitySlider.Value;
-        _settings.Opacity = OpacitySlider.Value;
-    }
-
-    private void OnHide(object s, RoutedEventArgs e) => Hide();
+    private void OnHide(object s, RoutedEventArgs e) => ToggleVisibility();
 
     private void OnClose(object s, RoutedEventArgs e) => Close();
-
-    // ---------- browser ----------
-
-    private void OnAddressKeyDown(object s, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter) Navigate();
-    }
-
-    private void OnGo(object s, RoutedEventArgs e) => Navigate();
-
-    private void Navigate()
-    {
-        var url = AddressBox.Text.Trim();
-        if (url.Length == 0) return;
-        if (!url.Contains("://")) url = "https://" + url;
-        try { Browser.Source = new Uri(url); } catch { StatusText.Text = Loc.BadAddress; }
-    }
-
-    // ---------- media ----------
-
-    private async Task RefreshNowPlaying()
-    {
-        if (_tab != Tab.Media || !IsVisible) return;
-        NowPlaying.Text = await _media.GetNowPlayingAsync();
-    }
-
-    private async void OnMediaToggle(object s, RoutedEventArgs e) { await _media.TogglePlayAsync(); await RefreshNowPlaying(); }
-    private async void OnMediaNext(object s, RoutedEventArgs e) { await _media.NextAsync(); await RefreshNowPlaying(); }
-    private async void OnMediaPrev(object s, RoutedEventArgs e) { await _media.PrevAsync(); await RefreshNowPlaying(); }
 
     // ---------- shutdown ----------
 
     private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
     {
-        _mediaTimer.Stop();
-        for (var id = HotkeyShowHide; id <= HotkeyModeAlt; id++)
+        for (var id = HotkeyShowHide; id <= HotkeyToggleBackup; id++)
             UnregisterHotKey(_hwnd, id);
         if (_thumb != IntPtr.Zero) DwmUnregisterThumbnail(_thumb);
+        _video.Destroy();
+
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+            _tray = null;
+        }
 
         if (WindowState != WindowState.Minimized)
         {
@@ -545,7 +600,6 @@ public partial class MainWindow : Window
             _settings.Width = Width;
             _settings.Height = Height;
         }
-        _settings.Opacity = Opacity;
         _settings.Save();
     }
 }
