@@ -29,6 +29,7 @@ public partial class SettingsWindow : Window
 
         OpacitySlider.Value = _settings.Opacity;
         AutostartBox.IsChecked = _settings.Autostart;
+        RestoreBox.IsChecked = _settings.RestoreState;
         UpdateHotkeyDisplays();
         ApplyLanguage();
         _ready = true;
@@ -42,7 +43,9 @@ public partial class SettingsWindow : Window
         LblHotkey.Text = Loc.HotkeyLabel;
         LblHideHotkey.Text = Loc.HideHotkeyLabel;
         LblHideUiHotkey.Text = Loc.HideUiHotkeyLabel;
+        LblHoldHotkey.Text = Loc.HoldHotkeyLabel;
         HotkeyHintText.Text = Loc.HotkeyHint;
+        RestoreBox.Content = Loc.RestoreStateLabel;
         AutostartBox.Content = Loc.AutostartLabel;
         BtnClose.Content = Loc.Close;
         LangSys.Content = Loc.SystemDefault;
@@ -72,6 +75,7 @@ public partial class SettingsWindow : Window
     private void OnHotkeyKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 0);
     private void OnHideKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 1);
     private void OnHideUiKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 2);
+    private void OnHoldKeyDown(object sender, KeyEventArgs e) => CaptureKey(e, which: 3);
 
     private void CaptureKey(KeyEventArgs e, int which)
     {
@@ -79,6 +83,14 @@ public partial class SettingsWindow : Window
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
             or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
         {
+            // the hold key is allowed to be a bare modifier (e.g. Left Alt)
+            if (which == 3)
+            {
+                _settings.HoldKey = (uint)KeyInterop.VirtualKeyFromKey(key);
+                _settings.HoldModifiers = 0;
+                _owner.ApplySettings();
+                UpdateHotkeyDisplays();
+            }
             e.Handled = true;
             return;
         }
@@ -92,7 +104,8 @@ public partial class SettingsWindow : Window
 
         if (which == 0) { _settings.HotkeyKey = vk; _settings.HotkeyModifiers = mods; }
         else if (which == 1) { _settings.HideKey = vk; _settings.HideModifiers = mods; }
-        else { _settings.CinemaKey = vk; _settings.CinemaModifiers = mods; }
+        else if (which == 2) { _settings.CinemaKey = vk; _settings.CinemaModifiers = mods; }
+        else { _settings.HoldKey = vk; _settings.HoldModifiers = mods; }
 
         _owner.ApplySettings();
         UpdateHotkeyDisplays();
@@ -111,6 +124,13 @@ public partial class SettingsWindow : Window
         HotkeyBox.Text = _owner.ToggleHotkeyName();
         HideBox.Text = _owner.HideHotkeyName();
         HideUiBox.Text = _owner.CinemaHotkeyName();
+        HoldBox.Text = _owner.HoldHotkeyName();
+    }
+
+    private void OnRestoreChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        _settings.RestoreState = RestoreBox.IsChecked == true;
     }
 
     private void OnAutostartChanged(object sender, RoutedEventArgs e)

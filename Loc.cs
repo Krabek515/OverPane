@@ -23,17 +23,17 @@ public static class Loc
     public static string Fit => Ru ? "Всё окно" : "Full window";
     public static string Settings => Ru ? "Настройки" : "Settings";
 
-    public static string EmptyHint(string toggle, string hide, string hidden) => Ru
-        ? $"OverPane\n{toggle} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть"
-        : $"OverPane\n{toggle} — ghost   ·   {hidden} — no UI   ·   {hide} — hide";
+    public static string EmptyHint(string toggle, string hide, string hidden, string hold) => Ru
+        ? $"OverPane\n{toggle} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть   ·   зажми {hold} — клики и прозрачность"
+        : $"OverPane\n{toggle} — ghost   ·   {hidden} — no UI   ·   {hide} — hide   ·   hold {hold} — clicks & opacity";
 
-    public static string StatusControl(string toggle, string hide, string hidden) => Ru
-        ? $"{toggle} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть"
-        : $"{toggle} — ghost   ·   {hidden} — no UI   ·   {hide} — hide";
+    public static string StatusControl(string toggle, string hide, string hidden, string hold) => Ru
+        ? $"{toggle} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть   ·   зажми {hold} — клики и прозрачность"
+        : $"{toggle} — ghost   ·   {hidden} — no UI   ·   {hide} — hide   ·   hold {hold} — clicks & opacity";
 
-    public static string StatusMirroring(string title, string hotkey, string hide, string hidden) => Ru
-        ? $"Зеркало: {title}   ·   {hotkey} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть"
-        : $"Mirroring: {title}   ·   {hotkey} — ghost   ·   {hidden} — no UI   ·   {hide} — hide";
+    public static string StatusMirroring(string title, string hotkey, string hide, string hidden, string hold) => Ru
+        ? $"Зеркало: {title}   ·   {hotkey} — призрак   ·   {hidden} — без панели   ·   {hide} — скрыть   ·   зажми {hold} — клики"
+        : $"Mirroring: {title}   ·   {hotkey} — ghost   ·   {hidden} — no UI   ·   {hide} — hide   ·   hold {hold} — clicks";
 
     public static string PickFirst => Ru
         ? "Сначала выбери окно — кнопка «Выбрать окно»."
@@ -63,6 +63,12 @@ public static class Loc
     public static string HotkeyLabel => Ru ? "Клавиша режима управления" : "Control mode hotkey";
     public static string HideHotkeyLabel => Ru ? "Клавиша скрыть/показать" : "Show/hide hotkey";
     public static string HideUiHotkeyLabel => Ru ? "Клавиша «без панели»" : "No-UI mode hotkey";
+    public static string HoldHotkeyLabel => Ru
+        ? "Клавиша взаимодействия: зажми — клики по приложению, зажми + колесо — прозрачность"
+        : "Interact key: hold — clicks reach the app, hold + wheel — opacity";
+    public static string RestoreStateLabel => Ru
+        ? "Запоминать окно (позиция, размер, обрезка, источник)"
+        : "Remember window (position, size, crop, source)";
     public static string HotkeyHint => Ru ? "кликни и нажми комбинацию" : "click and press a key combo";
     public static string Close => Ru ? "Закрыть" : "Close";
 
@@ -82,8 +88,8 @@ public static class Loc
     // picker
     public static string PickerTitle => Ru ? "OverPane — выбор окна" : "OverPane — pick a window";
     public static string PickerHint => Ru
-        ? "Выбери окно для зеркала — или нажми «Выбрать кликом» и кликни по нужному окну (правая кнопка — отмена)."
-        : "Choose a window to mirror — or press \"Pick by clicking\" and click the window itself (right-click cancels).";
+        ? "Выбери окно — или «Выбрать кликом» и кликни по нему (правая кнопка — отмена).\nОкно должно быть развёрнуто: свёрнутое окно не показывает изображение."
+        : "Choose a window — or \"Pick by clicking\" and click the window itself (right-click cancels).\nThe window must be restored — a minimized window shows nothing.";
     public static string Refresh => Ru ? "Обновить" : "Refresh";
     public static string PickByClick => Ru ? "Выбрать кликом" : "Pick by clicking";
     public static string CancelText => Ru ? "Отмена" : "Cancel";

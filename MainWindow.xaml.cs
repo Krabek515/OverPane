@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private const int HotkeyToggle = 2;
     private const int HotkeyToggleBackup = 3;   // Ctrl+Alt+M, always active
     private const int HotkeyCinema = 4;
+    private const int HotkeyHold = 5;
     private const int ResizeBorder = 12;
 
     private readonly AppSettings _settings = AppSettings.Load();
@@ -64,16 +65,20 @@ public partial class MainWindow : Window
         var st = GetWindowLongPtr(_hwnd, GWL_STYLE).ToInt64();
         SetWindowLongPtr(_hwnd, GWL_STYLE, new IntPtr(st | WS_THICKFRAME));
 
-        Left = _settings.Left;
-        Top = _settings.Top;
-        Width = _settings.Width;
-        Height = _settings.Height;
+        if (_settings.RestoreState)
+        {
+            Left = _settings.Left;
+            Top = _settings.Top;
+            Width = _settings.Width;
+            Height = _settings.Height;
+        }
 
         Loc.SetLanguage(_settings.Language);
 
         _video.Create(_hwnd);
         _video.MessageReceived += OnVideoMessage;
         _hotkeys.ComboPressed += OnHotkeyCombo;
+        _hotkeys.ComboHeld += OnHoldKey;
         LocationChanged += (_, _) => UpdateVideoBounds();
         SizeChanged += (_, _) => UpdateVideoBounds();
         PreviewKeyDown += OnKeyForward;
@@ -139,7 +144,7 @@ public partial class MainWindow : Window
     private void ApplyClickThrough(bool ghost)
     {
         SetExStyleFlags(_hwnd, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, ghost);
-        if (_video.Hwnd != IntPtr.Zero) _video.SetClickThrough(ghost);
+        if (_video.Hwnd != IntPtr.Zero) _video.SetClickThrough(ghost && !_holdInteract);
     }
 
     private static void SetExStyleFlags(IntPtr hwnd, long flags, bool set)
@@ -206,6 +211,23 @@ public partial class MainWindow : Window
         _hotkeys.SetCombo(HotkeyToggle, _settings.HotkeyModifiers, _settings.HotkeyKey);
         _hotkeys.SetCombo(HotkeyToggleBackup, MOD_CONTROL | MOD_ALT, (uint)'M');
         _hotkeys.SetCombo(HotkeyCinema, _settings.CinemaModifiers, _settings.CinemaKey);
+        _hotkeys.SetHoldCombo(HotkeyHold, _settings.HoldModifiers, _settings.HoldKey);
+    }
+
+    private bool _holdInteract;
+
+    /// <summary>Hold-to-interact: while the hold key is down a ghost-mode
+    /// mirror temporarily accepts clicks (and wheel changes opacity);
+    /// releasing it returns the overlay to pure click-through.</summary>
+    private void OnHoldKey(int id, bool held)
+    {
+        if (id != HotkeyHold) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _holdInteract = held;
+            if (_mode == OverlayMode.Ghost && _video.Hwnd != IntPtr.Zero)
+                _video.SetClickThrough(!held);
+        });
     }
 
     private void OnHotkeyCombo(int id)
@@ -229,6 +251,7 @@ public partial class MainWindow : Window
     internal string ToggleHotkeyName() => HotkeyName(_settings.HotkeyModifiers, _settings.HotkeyKey);
     internal string HideHotkeyName() => HotkeyName(_settings.HideModifiers, _settings.HideKey);
     internal string CinemaHotkeyName() => HotkeyName(_settings.CinemaModifiers, _settings.CinemaKey);
+    internal string HoldHotkeyName() => HotkeyName(_settings.HoldModifiers, _settings.HoldKey);
 
     private static string HotkeyName(uint modifiers, uint vk)
     {
@@ -398,6 +421,20 @@ public partial class MainWindow : Window
 
         GetClientRect(_sourceHwnd, out _sourceSize);
         _crop = _sourceSize;
+        // same source as last run → bring back its saved crop
+        if (_settings.RestoreState && _settings.LastSourceTitle == info.Title
+            && _settings.CropRight - _settings.CropLeft >= 16
+            && _settings.CropBottom - _settings.CropTop >= 16)
+        {
+            var saved = new RECT
+            {
+                Left = Clamp(_settings.CropLeft, 0, _sourceSize.Width),
+                Top = Clamp(_settings.CropTop, 0, _sourceSize.Height),
+                Right = Clamp(_settings.CropRight, 0, _sourceSize.Width),
+                Bottom = Clamp(_settings.CropBottom, 0, _sourceSize.Height),
+            };
+            if (saved.Width >= 16 && saved.Height >= 16) _crop = saved;
+        }
         _settings.LastSourceTitle = info.Title;
         Chrome.Background = System.Windows.Media.Brushes.Transparent;
         MirrorArea.Visibility = Visibility.Visible;
@@ -547,7 +584,7 @@ public partial class MainWindow : Window
 
     private void TryReattachSource()
     {
-        if (string.IsNullOrWhiteSpace(_settings.LastSourceTitle)) return;
+        if (!_settings.RestoreState || string.IsNullOrWhiteSpace(_settings.LastSourceTitle)) return;
         var match = WindowCatalog.GetCapturableWindows()
             .FirstOrDefault(w => w.Title == _settings.LastSourceTitle);
         if (match is not null) SetMirrorSource(match);
@@ -581,7 +618,7 @@ public partial class MainWindow : Window
 
     private void OnVideoMessage(VideoWindow.ChildMessage m)
     {
-        if (_mode == OverlayMode.Ghost) return;
+        if (_mode == OverlayMode.Ghost && !_holdInteract) return;
         if (_cropMode)
         {
             HandleCropMessage(m);
@@ -611,6 +648,15 @@ public partial class MainWindow : Window
             }
             case WM_MOUSEWHEEL:
             {
+                // hold key + wheel = opacity control instead of scrolling
+                if (_holdInteract)
+                {
+                    var delta = (short)(((long)m.WParam >> 16) & 0xFFFF);
+                    if (delta != 0)
+                        SetOverlayOpacity(Math.Clamp(
+                            _settings.Opacity + (delta > 0 ? 0.05 : -0.05), 0.1, 1.0));
+                    break;
+                }
                 var (wx, wy) = LocalToSource(LoWord(m.LParam), HiWord(m.LParam));
                 var sp = new POINT { X = wx, Y = wy };
                 ClientToScreen(_sourceHwnd, ref sp);
@@ -622,7 +668,7 @@ public partial class MainWindow : Window
 
     private void OnKeyForward(object sender, KeyEventArgs e)
     {
-        if (_mode == OverlayMode.Ghost) return;
+        if (_mode == OverlayMode.Ghost && !_holdInteract) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (_cropMode)
         {
@@ -685,8 +731,17 @@ public partial class MainWindow : Window
         _crop = _sourceSize;
         _cropMode = false;
         _cropDragging = false;
+        SaveCropRect();
         UpdateVideoBounds();
         UpdateStatus();
+    }
+
+    private void SaveCropRect()
+    {
+        _settings.CropLeft = _crop.Left;
+        _settings.CropTop = _crop.Top;
+        _settings.CropRight = _crop.Right;
+        _settings.CropBottom = _crop.Bottom;
     }
 
     private void HandleCropMessage(VideoWindow.ChildMessage m)
@@ -728,6 +783,7 @@ public partial class MainWindow : Window
                 {
                     _crop = crop;
                     _cropMode = false;
+                    SaveCropRect();
                     UpdateVideoBounds();
                     UpdateStatus();
                 }
@@ -845,7 +901,7 @@ public partial class MainWindow : Window
     internal void ApplyLanguage()
     {
         ApplyButtonText();
-        EmptyHint.Text = Loc.EmptyHint(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName());
+        EmptyHint.Text = Loc.EmptyHint(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName(), HoldHotkeyName());
         UpdateStatus();
         UpdateTrayMenu();
         if (_menuModeControl is not null)
@@ -862,11 +918,11 @@ public partial class MainWindow : Window
     {
         if (_mode == OverlayMode.Ghost) return;
         StatusText.Text = _thumb != IntPtr.Zero && _sourceHwnd != IntPtr.Zero
-            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName())
+            ? Loc.StatusMirroring(_settings.LastSourceTitle, ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName(), HoldHotkeyName())
                 + (_sourceIconic ? "   ·   " + Loc.MinimizedNote
                    : _sourceProc.Equals("firefox", StringComparison.OrdinalIgnoreCase)
                        ? "   ·   " + Loc.BrowserFreezeNote : "")
-            : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName());
+            : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName(), HoldHotkeyName());
     }
 
     private void OnDragHandle(object s, MouseButtonEventArgs e) => DragMove();
@@ -897,6 +953,7 @@ public partial class MainWindow : Window
             _settings.Width = Width;
             _settings.Height = Height;
         }
+        if (_thumb != IntPtr.Zero) SaveCropRect();
         _settings.Save();
     }
 }

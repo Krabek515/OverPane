@@ -48,9 +48,15 @@
         <TextBox x:Name="HideBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
                  BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHideKeyDown"
                  GotFocus="OnHotkeyFocus" LostFocus="OnHotkeyUnfocus"/>
+        <TextBlock x:Name="LblHoldHotkey" Margin="0,12,0,4" TextWrapping="Wrap"/>
+        <TextBox x:Name="HoldBox" IsReadOnly="True" Background="#2A2A2A" Foreground="#EEE"
+                 BorderThickness="0" Padding="6,4" PreviewKeyDown="OnHoldKeyDown"
+                 GotFocus="OnHotkeyFocus" LostFocus="OnHotkeyUnfocus"/>
         <TextBlock x:Name="HotkeyHintText" Foreground="#777" FontSize="11" Margin="0,6,0,0"/>
 
-        <CheckBox x:Name="AutostartBox" Foreground="#EEE" Margin="0,16,0,0"
+        <CheckBox x:Name="RestoreBox" Foreground="#EEE" Margin="0,16,0,0"
+                  Checked="OnRestoreChanged" Unchecked="OnRestoreChanged"/>
+        <CheckBox x:Name="AutostartBox" Foreground="#EEE" Margin="0,8,0,0"
                   Checked="OnAutostartChanged" Unchecked="OnAutostartChanged"/>
 
         <Button x:Name="BtnClose" HorizontalAlignment="Right" Margin="0,18,0,0" Click="OnClose"/>
