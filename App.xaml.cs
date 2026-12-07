@@ -4,6 +4,9 @@ public partial class App : System.Windows.Application
 {
     protected override void OnStartup(System.Windows.StartupEventArgs e)
     {
+        // software-rendering escape hatch for broken GPU drivers / capture rigs
+        if (System.Environment.GetEnvironmentVariable("OVERPANE_SW_RENDER") == "1")
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
         DispatcherUnhandledException += (_, args) =>
         {

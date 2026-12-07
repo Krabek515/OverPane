@@ -925,7 +925,13 @@ public partial class MainWindow : Window
             : Loc.StatusControl(ToggleHotkeyName(), HideHotkeyName(), CinemaHotkeyName(), HoldHotkeyName());
     }
 
-    private void OnDragHandle(object s, MouseButtonEventArgs e) => DragMove();
+    private void OnDragHandle(object s, MouseButtonEventArgs e)
+    {
+        // DragMove throws if the button is no longer pressed by the time the
+        // call lands — the race is inherent in a drag handle, so guard it
+        if (e.LeftButton != MouseButtonState.Pressed) return;
+        try { DragMove(); } catch (InvalidOperationException) { }
+    }
 
     private void OnHide(object s, RoutedEventArgs e) => ToggleVisibility();
 
